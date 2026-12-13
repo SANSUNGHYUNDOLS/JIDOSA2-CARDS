@@ -226,6 +226,7 @@ body:has(#upd:not([hidden])) #net{top:calc(96px + var(--fsadd))} /* 새 판 띠�
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .chips button{min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--bg);padding:0 14px;font-size:.875rem;font-weight:700;cursor:pointer}
 .chips button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.chips .cn{font-weight:400;opacity:.8;margin-left:2px}
 .chs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0}
 .chs label{display:flex;gap:6px;align-items:center;font-size:.875rem;min-height:40px;border:1px solid var(--line);border-radius:10px;padding:0 10px;cursor:pointer}
 .ck2{width:20px;height:20px;flex:none;accent-color:var(--pri)}

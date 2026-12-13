@@ -515,6 +515,33 @@ await step('14. 시험 시계: 고른 시간(10분·30분·1시간·4시간) 뒤
   return log.join(' / ');
 });
 
+await step('15. 골라 보기: 오늘·어제·그제 본 문항 묶음(개수 표시, 고른 문항으로 풀기)', async () => {
+  // 어제 본 기록 하나를 화면 쪽 기록에만 덧붙여(저장하지 않음) 어제 묶음이 비지 않게 한다.
+  const k0 = await J(pA, () => {
+    const {st, C, S} = window.__jd, td = C.dayOf(window.CLAUDE_STUB_NOW(), S.set.dayStart);
+    const k = Object.keys(st.recs).find(x => (st.recs[x]?.hist || []).length && !(st.recs[x].hist || []).some(h => h.d === C.addDays(td, -1)));
+    window.__keep = st.recs[k]; st.recs[k] = Object.assign({}, st.recs[k], {hist: [...st.recs[k].hist, {d: C.addDays(td, -1), p: 1440}]});
+    return k;
+  });
+  await go(pA, '#today'); await go(pA, '#pick'); await pA.waitForSelector('[data-act=pp][data-v=d1]');
+  const want = await J(pA, () => { const {st, C, S} = window.__jd, td = C.dayOf(window.CLAUDE_STUB_NOW(), S.set.dayStart);
+    return [0, 1, 2].map(i => { const d = C.addDays(td, -i); return st.qs.filter(q => (st.recs[q.key]?.hist || []).some(h => h.d === d)).map(q => q.key); }); });
+  const got = [];
+  for (const i of [0, 1, 2]) {
+    await pA.click(`[data-act=pp][data-v=d${i}]`);
+    got.push(await J(pA, (i) => ({chip: document.querySelector(`[data-act=pp][data-v=d${i}] .cn`)?.textContent, n: parseInt(document.getElementById('pcount').textContent), keys: window.__jd.store ? null : null}), i));
+  }
+  assert(want[1].includes(k0) && want[0].length > 0, '시험 준비: ' + JSON.stringify(want.map(x => x.length)));
+  for (const i of [0, 1, 2]) assert(got[i].chip === String(want[i].length) && got[i].n === want[i].length, `d${i} 개수 ${JSON.stringify(got[i])} 기대 ${want[i].length}`);
+  await pA.click('[data-act=pp][data-v=d1]'); await pA.click('#pgo');
+  await waitFor(pA, () => window.__jd.S.sess?.kind === 'pick');
+  const ss = await J(pA, () => ({keys: window.__jd.S.sess.keys, title: window.__jd.S.sess.title}));
+  assert(ss.title === '어제 본 문항' && JSON.stringify([...ss.keys].sort()) === JSON.stringify([...want[1]].sort()), JSON.stringify(ss).slice(0, 200));
+  await J(pA, (k) => { const {st, S} = window.__jd; st.recs[k] = window.__keep; S.sess = null; S.card = null; S.pick.preset = ''; }, k0);
+  await go(pA, '#today');
+  return `오늘 ${want[0].length} · 어제 ${want[1].length} · 그제 ${want[2].length}문항, 어제 묶음으로 풀기 시작`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();

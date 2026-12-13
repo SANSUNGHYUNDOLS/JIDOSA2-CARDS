@@ -6,16 +6,20 @@ import {now} from './clock.js';
 import {startPick, startDrill, openOne} from './card.js';
 import {bankMsg} from './today.js';
 
-const PRESETS = [['', '전체'], ['conf', '헷갈렸던 문항'], ['miss', '오늘 놓친 것만'], ['memo', '내 메모·고친 힌트가 있는 문항'], ['wrong', '틀린 곳이 있는 내 답안']];
+const PRESETS = [['', '전체'], ['d0', '오늘 본 문항'], ['d1', '어제 본 문항'], ['d2', '그제 본 문항'], ['conf', '헷갈렸던 문항'], ['miss', '오늘 놓친 것만'], ['memo', '내 메모·고친 힌트가 있는 문항'], ['wrong', '틀린 곳이 있는 내 답안']];
 const F = {grade: ['S', 'A', 'B', 'C'], core: ['핵심', '심화'], qtype: ['단답형', '단답형(빈칸)', '논술형'], kind: ['규칙', '지침', '공통', '법령', '고시']};
 const FN = {grade: '등급', core: '핵심/심화', qtype: '유형', kind: '출처'};
 const qtName = t => t === '단답형' ? '단답' : t === '단답형(빈칸)' ? '빈칸' : '논술';
+/** k일 전(0 오늘·1 어제·2 그제, 하루 시작 시각 기준)에 시간을 고른 적이 있는 문항인가. */
+const seenOn = (r, d) => (r?.hist || []).some(h => h.d === d);
 const hasNote = n => !!n && ((n.kw || []).length > 0 || !!(n.memo || '').trim() || Object.values(n.items || {}).some(Boolean) || Object.keys(n.hints || {}).length > 0);
 
 export function filtered() {
   const p = S.pick, f = p.f, td = C.dayOf(now(), S.set.dayStart), tx = p.text.trim().toLowerCase();
   return st.qs.filter(q => {
     const r = st.recs[q.key];
+    const dk = /^d([0-2])$/.exec(p.preset);
+    if (dk && !seenOn(r, C.addDays(td, -dk[1]))) return false; // 오늘·어제·그제 본 문항
     if (p.preset === 'conf') { const x = C.dayFirstPick(r); if (x == null || x >= 1440) return false; } // 마지막 공부한 날 처음 고른 시간이 1일 미만
     if (p.preset === 'miss' && !(r?.hist || []).some(h => h.d === td && h.need > 0 && h.got < h.need)) return false; // 오늘 체크에서 놓친 항목이 있음
     if (p.preset === 'memo' && !hasNote(st.notes[q.key])) return false;
@@ -37,12 +41,13 @@ const chosen = () => filtered().filter(q => !S.pick.off[q.key]);
 export function renderPick() {
   S.view = 'pick'; showTabs('pick'); bar().hidden = true;
   if (!qsReady()) { app().innerHTML = `<header class="band top"><div class="wrap"><h1>골라 보기</h1></div></header><main class="wrap">${bankMsg()}</main>`; return; }
-  const p = S.pick, f = p.f, gongs = [...new Set(st.qs.map(q => q.gong))];
+  const p = S.pick, f = p.f, gongs = [...new Set(st.qs.map(q => q.gong))], td = C.dayOf(now(), S.set.dayStart);
+  const cnt = k => { const m = /^d([0-2])$/.exec(k); if (!m) return ''; const d = C.addDays(td, -m[1]); return ' <span class="cn">' + st.qs.filter(q => seenOn(st.recs[q.key], d)).length + '</span>'; };
   const chips = (k, vals) => `<p class="note" style="margin:10px 0 0">${FN[k]}</p><div class="chips">${vals.map(v => `<button data-act="pf" data-k="${k}" data-v="${esc(v)}" class="${f[k].includes(v) ? 'on' : ''}" aria-pressed="${f[k].includes(v)}">${esc(k === 'qtype' ? qtName(v) : v)}</button>`).join('')}</div>`;
   const chs = [...new Map(st.qs.map(q => [q.ch.n, q.ch])).values()];
   app().innerHTML = `<header class="band top"><div class="wrap"><h1>골라 보기</h1><button class="ghost" data-act="go" data-to="settings" aria-label="설정">⚙</button></div></header>
   <main class="wrap">
-    <div class="chips" role="group" aria-label="묶음">${PRESETS.map(([k, t]) => `<button data-act="pp" data-v="${k}" class="${p.preset === k ? 'on' : ''}" aria-pressed="${p.preset === k}">${t}</button>`).join('')}</div>
+    <div class="chips" role="group" aria-label="묶음">${PRESETS.map(([k, t]) => `<button data-act="pp" data-v="${k}" class="${p.preset === k ? 'on' : ''}" aria-pressed="${p.preset === k}">${t}${cnt(k)}</button>`).join('')}</div>
     <input type="search" id="ptext" data-chg="ptext" placeholder="제목·번호·문제 글로 찾기" value="${esc(p.text)}" aria-label="찾기">
     <details class="box"${f.ch.length ? ' open' : ''}><summary><b>장 고르기</b> <span class="note" id="chn">${f.ch.length ? f.ch.length + '개 고름' : '전체'}</span></summary>
       <div class="chs">${chs.map(c => `<label><input type="checkbox" class="ck2" data-chg="pch" data-n="${c.n}"${f.ch.includes(c.n) ? ' checked' : ''}>${roman(c.n)} ${esc(c.title)}</label>`).join('')}</div>
@@ -80,7 +85,7 @@ CHG.ptext = el => { S.pick.text = el.value; S.pick.off = {}; updateList(); };
 CHG.pgong = el => { S.pick.f.gong = el.value; S.pick.off = {}; updateList(); };
 CHG.pch = el => { const n = +el.dataset.n, a = S.pick.f.ch, i = a.indexOf(n); if (el.checked && i < 0) a.push(n); if (!el.checked && i >= 0) a.splice(i, 1); const c = $('#chn'); if (c) c.textContent = a.length ? a.length + '개 고름' : '전체'; S.pick.off = {}; updateList(); };
 CHG.pon = el => { if (el.checked) delete S.pick.off[el.dataset.key]; else S.pick.off[el.dataset.key] = true; const n = chosen().length; $('#pcount').textContent = filtered().length + '문항 중 ' + n + '개 고름'; const b = $('#pgo'); if (b) { b.textContent = n + '문항 풀기'; b.disabled = !n; } };
-ACT.pgo = () => { const L = chosen(); if (L.length) startPick(L.map(q => q.key)); };
+ACT.pgo = () => { const L = chosen(); if (L.length) startPick(L.map(q => q.key), /^d[0-2]$/.test(S.pick.preset) ? PRESETS.find(x => x[0] === S.pick.preset)[1] : undefined); };
 
 /* 오늘 반복 묶음 만들기 */
 ACT.pdrill = () => {
