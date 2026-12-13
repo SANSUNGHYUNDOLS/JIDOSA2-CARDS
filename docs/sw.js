@@ -1,5 +1,5 @@
 /* 오프라인용 서비스 워커: 배포본 파일을 모두 미리 담고, 새 판은 사용자가 '새로 고침'을 눌러야 바꾼다. */
-const VER = "v202612131120", FILES = ["./","./app.css","./app.js","./icon-192.png","./icon-512.png","./icon-maskable-512.png","./index.html","./manifest.webmanifest"], CACHE = 'jd-' + VER;
+const VER = "v202612131135", FILES = ["./","./app.css","./app.js","./icon-192.png","./icon-512.png","./icon-maskable-512.png","./index.html","./manifest.webmanifest"], CACHE = 'jd-' + VER;
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))));
 });
