@@ -102,24 +102,39 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && ['
 setInterval(() => { if (!document.hidden && S.view === 'today' && !S.sheet) render(); }, 60000);
 addEventListener('pagehide', saveSess);
 
-/* ---------- 새 판(서비스 워커) ---------- */
-let askedUpdate = false, swReg = null;
+/* ---------- 새 판(서비스 워커) ----------
+   새 판을 다 받으면: 앱을 막 열었거나 다시 띄운 지 20초 안이고 카드를 풀던 중이 아니면 바로 바꾼다(보던 화면은 세션으로 되살림).
+   그 밖에는 위쪽 '새 판이 있어요' 띠를 보여 주고, 누르면 바꾼다. 바꾼 뒤에는 '새 판으로 바꿨어요' 안내.
+   (예전에는 띠를 눌러야만 바뀌어서, 띠를 못 보면 옛 판이 계속 남았다.) */
+let askedUpdate = false, swReg = null, freshAt = Date.now();
+function applyUpd() {
+  if (askedUpdate) return; askedUpdate = true; saveSess();
+  try { sessionStorage.setItem('jd.updTo', '1'); } catch (e) {}
+  if (swReg?.waiting) swReg.waiting.postMessage('skip'); else location.reload();
+}
 function showUpd() {
   const el = document.getElementById('upd');
   el.textContent = '새 판이 있어요 · 새로 고침'; el.hidden = false;
-  el.onclick = () => { askedUpdate = true; saveSess(); el.disabled = true; (swReg?.waiting) ? swReg.waiting.postMessage('skip') : location.reload(); };
+  el.onclick = () => { el.disabled = true; applyUpd(); };
 }
+function newReady() { if (Date.now() - freshAt < 20000 && S.view !== 'card') applyUpd(); else showUpd(); }
+const installed = w => new Promise(ok => {
+  if (!w || w.state !== 'installing') { ok(); return; }
+  w.addEventListener('statechange', () => { if (w.state !== 'installing') ok(); });
+});
 ACT.checkUpd = async () => {
   if (!swReg) { toast('이 화면에서는 새 판 확인을 할 수 없어요.'); return; }
   try { await swReg.update(); } catch (e) {}
-  if (swReg.waiting) showUpd(); else toast('지금 판이 가장 새 판이에요(' + VER + ').');
+  if (swReg.installing) { toast('새 판을 받는 중이에요.', 3000); await installed(swReg.installing); }
+  if (swReg.waiting) applyUpd(); else toast('지금 판이 가장 새 판이에요(' + VER + ').');
 };
 if ('serviceWorker' in navigator && !/[?&]nosw/.test(location.search)) {
+  try { if (sessionStorage.getItem('jd.updTo')) { sessionStorage.removeItem('jd.updTo'); setTimeout(() => toast('새 판으로 바꿨어요(' + VER + ').', 3000), 800); } } catch (e) {}
   navigator.serviceWorker.register('./sw.js').then(reg => {
     swReg = reg;
-    if (reg.waiting && navigator.serviceWorker.controller) showUpd();
-    reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpd(); }); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    if (reg.waiting && navigator.serviceWorker.controller) newReady();
+    reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) newReady(); }); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { freshAt = Date.now(); reg.update().catch(() => {}); } });
   }).catch(e => console.warn('sw', e));
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (askedUpdate) location.reload(); });
 }
