@@ -6,11 +6,11 @@ import {now} from './clock.js';
 import {startPick, startDrill, openOne} from './card.js';
 import {bankMsg} from './today.js';
 
-const PRESETS = [['', '전체'], ['conf', '헷갈렸던 문항'], ['miss', '오늘 놓친 것만'], ['memo', '내 메모가 있는 문항'], ['wrong', '틀린 곳이 있는 내 답안']];
+const PRESETS = [['', '전체'], ['conf', '헷갈렸던 문항'], ['miss', '오늘 놓친 것만'], ['memo', '내 메모·고친 힌트가 있는 문항'], ['wrong', '틀린 곳이 있는 내 답안']];
 const F = {grade: ['S', 'A', 'B', 'C'], core: ['핵심', '심화'], qtype: ['단답형', '단답형(빈칸)', '논술형'], kind: ['규칙', '지침', '공통', '법령', '고시']};
 const FN = {grade: '등급', core: '핵심/심화', qtype: '유형', kind: '출처'};
 const qtName = t => t === '단답형' ? '단답' : t === '단답형(빈칸)' ? '빈칸' : '논술';
-const hasNote = n => !!n && ((n.kw || []).length > 0 || !!(n.memo || '').trim() || Object.values(n.items || {}).some(Boolean));
+const hasNote = n => !!n && ((n.kw || []).length > 0 || !!(n.memo || '').trim() || Object.values(n.items || {}).some(Boolean) || Object.keys(n.hints || {}).length > 0);
 
 export function filtered() {
   const p = S.pick, f = p.f, td = C.dayOf(now(), S.set.dayStart), tx = p.text.trim().toLowerCase();

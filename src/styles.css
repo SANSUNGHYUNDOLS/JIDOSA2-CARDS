@@ -107,6 +107,7 @@ table.rt{border-collapse:collapse;width:100%;font-size:.9375rem}
 .sd.o{background:var(--o)}.sd.t{background:var(--t)}.sd.x{background:var(--x)}
 .hint{background:var(--hlbg);border-radius:12px;padding:8px 14px;margin:0 0 14px}
 .hint p{margin:6px 0}.hint b{display:inline-block;min-width:4.4em;font-size:.8125rem;color:var(--t)}
+.mine{font-style:normal;font-size:.6875rem;font-weight:800;color:var(--com);margin:0 6px 0 3px}.hint .hed{margin:0;text-align:right}.hint .hed .lnk{min-height:40px;font-size:.8125rem}.orig{color:var(--mute);font-size:.8125rem}
 .write{margin:0 0 14px}
 .write label{font-weight:700;font-size:.9375rem}
 textarea,input[type=text],input[type=email],input[type=password],input[type=number],input[type=date],select{display:block;width:100%;font:inherit;font-size:1rem;line-height:1.5;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);min-height:46px}

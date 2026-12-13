@@ -188,3 +188,34 @@ test('제미나이 검수 반영: 핵심어 칸·고를 수·표시 값·답안 
   assert.ok(out.every(x => x.due <= '2026-12-15')); assert.equal(days(out).size, 3);
   assert.equal(C.spreadDays(set0({examDate: '2026-12-01'}), now, 5), 1);
 });
+
+test('두문자 물음마다(물음 표시)·공통 문항 형·힌트 고치기 자리', () => {
+  const q1 = Q('A-공통-규-별4-01');
+  assert.deepEqual(q1.subs.map((_, i) => C.mnemOf(q1, i, null)), ['타워 종순도인지', '', '차량계 종운작']); // 물음2는 두문자 없음
+  const q2 = Q('A-공통-규-별4-04'); // 여러 물음에 함께 쓰는 조각(물음1·2)
+  assert.deepEqual(q2.subs.map((_, i) => C.mnemOf(q2, i, null)), ['추낙전협붕', '추낙전협붕 / 하역운반기계는 + 운행경로·작업방법']);
+  const q3 = Q('S-흙막이-지굴-23-01'); // 표시 하나가 다음 표시까지 여러 조각
+  assert.equal(C.mnemOf(q3, 0, null), '조사 기지구 / 크높하');
+  const q4 = Q('A-가설-규-23-01'); // 공통 문항: 다른 형 조각 빼기
+  assert.equal(C.mnemOf(q4, 0, '규칙형'), '공통 견경안계(30도) / [규] 15도 미끄럼·수직갱 15m→10m');
+  assert.equal(C.mnemOf(q4, 0, '지침형'), '공통 견경안계(30도) / [지] 정폭목지발장못');
+  // 여러 물음 + 두문자 문항 모두: 표시가 새어 나오지 않고, 표시의 물음 번호가 물음 수 안, 한 물음 이상은 두문자가 있음
+  const multi = QS.filter(q => q.mnem && q.subs.length > 1);
+  assert.equal(multi.length, 85);
+  for (const q of multi) {
+    for (const md of C.isCommon(q) ? ['규칙형', '지침형'] : [null]) {
+      const parts = q.subs.map((_, i) => C.mnemOf(q, i, md));
+      assert.ok(parts.every(p => !/(^|\/\s)물음\s*\d/.test(p)) && parts.some(Boolean), q.no + ' ' + md);
+    }
+    for (const m of q.mnem.matchAll(/(?:^|\s\/\s)물음(\d+(?:·\d+)*)/g)) assert.ok(m[1].split('·').every(n => +n >= 1 && +n <= q.subs.length), q.no);
+  }
+  // 물음 표시가 없는 옛 문항 파일이면 문항 전체를 그대로
+  const old = Object.assign({}, q1, {mnem: '타워 종순도인지 / 차량계 종운작'});
+  assert.equal(C.mnemOf(old, 1, null), '타워 종순도인지 / 차량계 종운작');
+  // 물음 하나짜리는 그대로
+  assert.equal(C.mnemOf(qA, 0, null), qA.mnem);
+  // 고친 힌트 자리: 물음마다, 공통 문항은 형마다
+  assert.equal(C.hintKey(q1, 2, null), '2');
+  assert.equal(C.hintKey(q4, 0, '지침형'), '0:지침형');
+  assert.notEqual(C.hintKey(q4, 0, '규칙형'), C.hintKey(q4, 0, '지침형'));
+});

@@ -84,6 +84,27 @@ export function kwordOf(q, si, mode) {
   if (isCommon(q) && mode) { const other = mode === '지침형' ? '[규]' : '[지]'; part = part.split(/\s+\/\s+/).filter(p => !p.startsWith(other)).join(' / '); }
   return part;
 }
+/**
+ * 두문자 힌트를 물음마다 나눈다. 물음이 여럿인 문항의 mnem 글은 '물음1 … / 물음1·2 … / 물음3 …'처럼 적혀 있고,
+ * 표시 뒤부터 다음 표시 앞까지가 그 물음 몫이다(여러 물음에 함께 쓰는 조각은 '물음1·2'). 표시가 없으면 문항 전체를 보인다.
+ * 공통 문항은 다른 형의 조각([규] 또는 [지]로 시작)을 뺀다.
+ */
+export function mnemOf(q, si, mode) {
+  const t = String(q.mnem || '');
+  let part = t;
+  if (q.subs.length > 1) {
+    const re = /(?:^|\s+\/\s+)물음\s*(\d+(?:\s*·\s*\d+)*)\s*/g, idx = []; let m;
+    while ((m = re.exec(t))) idx.push({ns: m[1].split('·').map(x => +x.trim()), s: m.index, e: re.lastIndex});
+    if (idx.length) {
+      const head = t.slice(0, idx[0].s).trim(); // 표시 앞 글(있으면 모든 물음 몫)
+      part = [head, ...idx.map((x, i) => x.ns.includes(si + 1) ? t.slice(x.e, i + 1 < idx.length ? idx[i + 1].s : t.length).trim() : '')].filter(Boolean).join(' / ');
+    }
+  }
+  if (isCommon(q) && mode) { const other = mode === '지침형' ? '[규]' : '[지]'; part = part.split(/\s+\/\s+/).filter(p => !p.startsWith(other)).join(' / '); }
+  return part;
+}
+/** 내가 고친 힌트를 두는 자리(note 문서의 hints 칸). 물음마다, 공통 문항은 형마다 따로. */
+export const hintKey = (q, si, mode) => isCommon(q) ? si + ':' + (mode || '규칙형') : String(si);
 export const subQ = (q, si, mode) => { const s = q.subs[si]; return (isAlt(q, mode) && s.alt_q) ? s.alt_q : s.q; };
 
 export function subModel(q, si, mode) {

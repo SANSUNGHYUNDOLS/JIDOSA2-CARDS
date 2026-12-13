@@ -75,13 +75,18 @@ function stepHtml(c, q, m) {
   const done = c.subDone.map((d, i) => d.ck ? `<span class="sd ${d.got >= d.req ? 'o' : d.got * 2 >= d.req ? 't' : 'x'}">${esc(q.subs[i].label || '물음' + (i + 1))} ${d.got}/${d.req}</span>` : `<span class="sd">${esc(q.subs[i].label || '물음' + (i + 1))}</span>`).join('');
   return `<div class="step">${done ? '<div class="sds">' + done + '</div>' : ''}<p class="sl">${esc(m.label || '물음 ' + (c.si + 1))}<small>${c.si + 1} / ${q.subs.length}</small></p><p class="sq">${esc(m.q)}</p></div>`;
 }
+/** 첫 글자 힌트: 써야 할 항목마다 앞 두 글자(ㄱ: 꼴 항목은 머리글자 + 한 글자). */
+const firstOf = m => m.rel.slice(0, m.req).map(it => { const b = /^([ㄱ-ㅎ]):\s*(.*)$/.exec(it.t); return b ? b[1] + ' ' + b[2].slice(0, 1) + '…' : it.t.slice(0, 2) + '…'; }).join(' · ');
+/** 원래 힌트(문항 파일): 지금 물음(공통 문항은 지금 형) 몫만. */
+const origHint = (c, q, m) => ({m: C.mnemOf(q, c.si, c.mode), k: C.kwordOf(q, c.si, c.mode), f: firstOf(m)});
+/** 내가 고친 힌트 {m 두문자, k 핵심어, f 첫 글자}. 고친 칸만 있다. */
+const myHint = (c, q) => st.notes[c.key]?.hints?.[C.hintKey(q, c.si, c.mode)] || {};
 function hintHtml(c, q, m) {
-  const L = [], kw = st.notes[c.key]?.kw || [];
-  const first = t => { const b = /^([ㄱ-ㅎ]):\s*(.*)$/.exec(t); return b ? b[1] + ' ' + b[2].slice(0, 1) + '…' : t.slice(0, 2) + '…'; };
-  if (c.hint >= 1) { if (kw.length) L.push(['내 키워드', kw.join(' · ')]); L.push(['두문자', q.mnem || '이 문항은 두문자가 없어요']); }
-  if (c.hint >= 2) L.push(['핵심어', C.kwordOf(q, c.si, c.mode) || '없음']); // 지금 물음(공통 문항은 지금 형)의 핵심어만
-  if (c.hint >= 3) L.push(['첫 글자', m.rel.slice(0, m.req).map(it => first(it.t)).join(' · ')]);
-  return '<div class="hint">' + L.map(([a, b]) => `<p><b>${a}</b>${esc(b)}</p>`).join('') + '</div>';
+  const L = [], kw = st.notes[c.key]?.kw || [], h = myHint(c, q), o = origHint(c, q, m);
+  if (c.hint >= 1) { if (kw.length) L.push(['내 키워드', kw.join(' · ')]); L.push(['두문자', h.m || o.m || (q.mnem ? '이 물음은 두문자가 없어요' : '이 문항은 두문자가 없어요'), h.m]); }
+  if (c.hint >= 2) L.push(['핵심어', h.k || o.k || '없음', h.k]);
+  if (c.hint >= 3) L.push(['첫 글자', h.f || o.f, h.f]);
+  return '<div class="hint">' + L.map(([a, b, mine]) => `<p><b>${a}${mine ? '<i class="mine">고침</i>' : ''}</b>${esc(b)}</p>`).join('') + '<p class="hed"><button class="lnk" data-act="hintEdit">힌트 고치기</button></p></div>';
 }
 function writeHtml(c) {
   const t = c.texts[c.si] || '';
@@ -135,10 +140,10 @@ function ansHtml(c, q, m, note) {
   }
   return h + '</section>';
 }
-function moreHtml(q) {
-  const sec = [];
+function moreHtml(c, q) {
+  const sec = [], h = myHint(c, q), om = C.mnemOf(q, c.si, c.mode), mm = h.m || om;
   const jd = s => /다름/.test(s) ? 'd' : /같음/.test(s) ? 's' : /표현/.test(s) ? 'e' : '';
-  if (q.mnem || q.tip) sec.push(['외우는 법', (q.mnem ? '<p><b>두문자</b> ' + esc(q.mnem) + '</p>' : '') + (q.tip ? '<p>' + esc(q.tip) + '</p>' : ''), true]);
+  sec.push(['외우는 법', (mm ? `<p><b>두문자${h.m ? '<i class="mine">고침</i>' : ''}</b> ${esc(mm)}${h.m ? `<br><small class="orig">원래: ${esc(om || '없음')}</small>` : ''}</p>` : `<p class="none">${q.mnem ? '이 물음은' : '이 문항은'} 두문자가 없어요.</p>`) + (q.tip ? '<p>' + esc(q.tip) + '</p>' : '') + '<p><button class="lnk" data-act="hintEdit">힌트 고치기</button></p>', true]);
   if (q.diff?.length) sec.push(['규칙·지침 차이 ' + q.diff.length, q.diff.map(d => `<div class="df"><p class="dh"><b>${esc(d[0])}</b><span class="jd ${jd(d[3])}">${esc(d[3])}</span></p><p><i class="kyu">규</i>${esc(d[1])}</p><p><i class="ji">지</i>${esc(d[2])}</p></div>`).join(''), true]);
   if (q.trap) sec.push(['함정', '<p>' + esc(q.trap) + '</p>']);
   if (q.link?.length) sec.push(['함께 볼 조문', '<ul>' + q.link.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>']);
@@ -181,7 +186,7 @@ export function renderCard() {
     ${c.hint ? hintHtml(c, q, m) : ''}
     ${c.writing && !c.revealed ? writeHtml(c) : ''}
     ${c.revealed ? myAnsHtml(c) + pastHtml(c) + ansHtml(c, q, m, note) : ''}
-  </main><aside class="side">${memoBox(c, note)}${c.revealed ? moreHtml(q) : ''}</aside></div></div>`;
+  </main><aside class="side">${memoBox(c, note)}${c.revealed ? moreHtml(c, q) : ''}</aside></div></div>`;
   renderBar();
   if (c.focusTa) { c.focusTa = false; if (c.writing && !c.revealed) $('#ta')?.focus({preventScroll: true}); } // 타이핑이면 카드를 열 때 입력 칸에
   saveSess();
@@ -407,11 +412,33 @@ function memoSave(force) {
   const items = Object.assign({}, n0.items || {});
   for (const k of S.memoItems || []) delete items[k];
   Object.assign(items, v.items);
-  putDoc('note', c.key, {key: c.key, no: q.no, kw: v.kw, memo: v.memo, items, side: v.side, pics: n0.pics || [], at: now()});
+  putDoc('note', c.key, Object.assign({}, n0, {key: c.key, no: q.no, kw: v.kw, memo: v.memo, items, side: v.side, pics: n0.pics || [], at: now()}));
   return true;
 }
 ACT.memoSave = () => { if (!ready()) return; memoSave(true); closeSheet(); toast('메모를 저장했어요.'); renderCard(); };
 ACT.memoClose = () => { if (JSON.stringify(memoVal()) !== JSON.stringify(S.memoOrig) && !ready()) return; const saved = memoSave(false); closeSheet(); if (saved) toast('메모를 저장했어요.'); renderCard(); };
+
+/* ---------- 힌트 고치기: 물음마다(공통 문항은 형마다) 두문자·핵심어·첫 글자를 내 말로 ---------- */
+const HF = [['hm', 'm', '두문자'], ['hk', 'k', '핵심어'], ['hf', 'f', '첫 글자']];
+ACT.hintEdit = () => {
+  const c = S.card, q = qOf(c.key), m = C.subModel(q, c.si, c.mode), h = myHint(c, q), o = origHint(c, q, m);
+  keepText();
+  openSheet('hint', `<h2>힌트 고치기</h2><p class="hint2">${esc(q.no)} · ${esc(m.label || '물음 ' + (c.si + 1))}${C.isCommon(q) ? ' · ' + esc(c.mode) + ' 문제' : ''}. 외우기 편한 말로 고치면 이 물음에서 다음부터 내 것이 나와요. 칸을 비우면 원래 것을 보여요.</p>
+    ${HF.map(([id, k, t]) => `<label for="${id}">${t}${h[k] ? ' · 고침' : ''}</label><textarea id="${id}" rows="2" maxlength="500">${esc(h[k] || o[k])}</textarea><p class="hint2">원래: ${esc(o[k] || '없음')}</p>`).join('')}
+    <div class="row" style="margin-top:16px"><button class="sec" data-act="hintReset" style="flex:1"${h.m || h.k || h.f ? '' : ' disabled'}>원래대로</button><button class="sec" data-act="sheetClose" style="flex:1">닫기</button><button class="pri" data-act="hintSave" style="flex:1">저장</button></div>`);
+};
+function hintPut(v) { // v = 고친 칸만 {m, k, f}. 비었으면 이 물음은 원래대로
+  const c = S.card, q = qOf(c.key), n0 = st.notes[c.key] || {}, hints = Object.assign({}, n0.hints || {}), hk = C.hintKey(q, c.si, c.mode);
+  if (v && Object.keys(v).length) hints[hk] = v; else delete hints[hk];
+  putDoc('note', c.key, Object.assign({kw: [], memo: '', items: {}, side: 'a', pics: []}, n0, {key: c.key, no: q.no, hints, at: now()}));
+}
+ACT.hintSave = () => {
+  if (!ready()) return;
+  const c = S.card, q = qOf(c.key), o = origHint(c, q, C.subModel(q, c.si, c.mode)), v = {};
+  for (const [id, k] of HF) { const x = ($('#' + id)?.value || '').replace(/\s+/g, ' ').trim().slice(0, 500); if (x && x !== o[k]) v[k] = x; }
+  hintPut(v); closeSheet(); toast(Object.keys(v).length ? '힌트를 고쳤어요. 이 물음에서 다음부터 내 것이 나와요.' : '원래 힌트를 보여요.'); renderCard();
+};
+ACT.hintReset = () => { if (!ready()) return; hintPut(null); closeSheet(); toast('원래 힌트로 돌렸어요.'); renderCard(); };
 
 /* ---------- 단축키: Space 정답 보기·다음, 1~4 = 10분·30분·1시간·4시간, 5~7 = 1일·3일·5일, H 힌트, M 메모 ---------- */
 export function cardKey(e) {

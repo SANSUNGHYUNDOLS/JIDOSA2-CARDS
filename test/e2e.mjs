@@ -101,15 +101,18 @@ await step('1. 로그인과 문항 불러오기(가상 기기 A)', async () => {
   return t;
 });
 
-await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답이 없음, 핵심어 힌트는 물음마다(공통은 두 형 모두)', async () => {
+await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답이 없음, 핵심어·두문자 힌트는 물음마다(공통은 두 형 모두)', async () => {
   const bad = await J(pA, () => {
-    const {st, card, S} = window.__jd, out = []; let n = 0;
+    const {st, card, S} = window.__jd, out = []; let n = 0, nm = 0;
     for (const q of st.qs) for (const mode of (q.kind === '공통' ? ['규칙형', '지침형'] : [null])) {
       card.openOne(q.key); if (mode) S.card.mode = mode; card.renderCard();
       for (let si = 0; si < q.subs.length; si++) {
         S.card.hint = 3; card.renderCard(); // 힌트 3단계까지 열어 핵심어가 이 물음 것만인지 본다
         const hk = [...document.querySelectorAll('.hint p')].find(p => p.querySelector('b')?.textContent === '핵심어');
         if (!hk || /물음\s*\d/.test(hk.textContent) || hk.textContent === '핵심어없음') out.push(q.no + ' ' + (mode || '') + ' 물음' + si + ' 핵심어 힌트');
+        const mn = [...document.querySelectorAll('.hint p')].find(p => p.querySelector('b')?.textContent === '두문자');
+        if (!mn || /물음\s*\d/.test(mn.textContent)) out.push(q.no + ' ' + (mode || '') + ' 물음' + si + ' 두문자 힌트');
+        if (mn && !/두문자가 없어요/.test(mn.textContent)) nm++;
         const pre = document.getElementById('app').innerText;
         card.reveal(); n++;
         const t = document.getElementById('app').innerText + ' ' + document.getElementById('bar').innerText;
@@ -121,10 +124,10 @@ await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답�
       }
     }
     S.sess = null; S.card = null;
-    return {out, n};
+    return {out, n, nm};
   });
   assert(!bad.out.length, bad.out.slice(0, 10).join(' / '));
-  return '물음 화면 ' + bad.n + '개 확인';
+  return '물음 화면 ' + bad.n + '개 확인, 두문자가 있는 물음 화면 ' + bad.nm + '개';
 });
 
 await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 시간을 고르면 저장되고 새로 고쳐도 남음', async () => {
@@ -293,7 +296,7 @@ await step('8. 시간 단추(좁으면 두 줄·넓으면 한 줄)·더보기(1�
   return CALC.length + '가지 계산 확인';
 });
 
-await step('9. 내 키워드가 정답 글에서 칠해지고 메모가 새로 고쳐도 남음', async () => {
+await step('9. 내 키워드가 정답 글에서 칠해지고 메모가 새로 고쳐도 남음, 힌트 고치기(메모 유지·다른 기기·원래대로)', async () => {
   await pA.reload({waitUntil: 'load'}); await bankReady(pA);
   await open(pA, qDan.key);
   const pre = await J(pA, () => document.querySelector('.side .memo')?.textContent || '');
@@ -302,7 +305,27 @@ await step('9. 내 키워드가 정답 글에서 칠해지고 메모가 새로 �
   const marks = await J(pA, () => [...document.querySelectorAll('.ans mark')].map(m => m.textContent));
   assert(marks.length >= 1, '칠한 곳 없음');
   const n = (await listDocs(UID, 'note')).length; assert(n >= 1, '메모 문서 없음');
-  return '칠한 낱말 ' + [...new Set(marks)].join(', ');
+  // 힌트 고치기: 외우는 법의 단추 → 두문자만 고쳐 저장 → '고침'과 원래 것, 메모·다른 칸은 그대로
+  const HW = '내두문자 시험';
+  await tap(pA, '.more [data-act=hintEdit]'); await pA.waitForSelector('#hm');
+  await J(pA, v => { document.getElementById('hm').value = v; }, HW); await tap(pA, '[data-act=hintSave]');
+  await waitFor(pA, ([k, v]) => window.__jd.st.notes[k]?.hints?.['0']?.m === v, [qDan.key, HW]);
+  const more = await J(pA, () => document.querySelector('.more')?.innerText || '');
+  assert(more.includes(HW) && /고침/.test(more) && /원래/.test(more), '외우는 법에 고친 두문자가 안 보임: ' + more.slice(0, 120));
+  const nd = await J(pA, k => window.__jd.st.notes[k], qDan.key);
+  assert(nd.memo === 'B에서 쓴 메모' && nd.kw.length >= 1 && !nd.hints['0'].k && !nd.hints['0'].f, '힌트를 고치다 메모나 다른 칸이 바뀜');
+  await tap(pA, '[data-act=memo]'); await pA.waitForSelector('#mmemo'); await tap(pA, '[data-act=memoSave]'); // 메모를 다시 저장해도 고친 힌트는 남음
+  await new Promise(r => setTimeout(r, 300));
+  assert(await J(pA, ([k, v]) => window.__jd.st.notes[k]?.hints?.['0']?.m === v, [qDan.key, HW]), '메모 저장이 고친 힌트를 지움');
+  await waitFor(pB, ([k, v]) => window.__jd.st.notes[k]?.hints?.['0']?.m === v, [qDan.key, HW], 15000);
+  await open(pB, qDan.key); await tap(pB, '[data-act=hint]');
+  const hb = await J(pB, () => document.querySelector('.hint')?.innerText || '');
+  assert(hb.includes(HW) && /고침/.test(hb), 'B 힌트 상자에 고친 두문자가 안 보임');
+  await tap(pA, '.more [data-act=hintEdit]'); await tap(pA, '[data-act=hintReset]');
+  await waitFor(pA, k => !window.__jd.st.notes[k]?.hints?.['0'], qDan.key);
+  await waitFor(pB, k => !window.__jd.st.notes[k]?.hints?.['0'], qDan.key, 15000);
+  assert(await J(pA, k => window.__jd.st.notes[k]?.memo === 'B에서 쓴 메모', qDan.key), '원래대로가 메모를 지움');
+  return '칠한 낱말 ' + [...new Set(marks)].join(', ') + ' · 고친 두문자가 B에 보이고 원래대로 돌아감';
 });
 
 await step('10. 지난 내 답안(색 표시)이 다음에 정답을 열 때 보임', async () => {
