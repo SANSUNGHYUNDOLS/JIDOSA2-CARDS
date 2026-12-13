@@ -129,6 +129,7 @@ textarea:focus,input:focus,select:focus{outline:2px solid var(--com);outline-off
 .ah b{font-size:1.0625rem}.ah span{color:var(--mute);font-size:.875rem;text-align:right}
 .fm{font-size:.875rem;margin:6px 0 0;color:var(--com);font-weight:700}
 .tap{font-size:.8125rem;color:var(--mute);margin:4px 0 6px}
+.askg{margin:12px 0 2px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}.askg small{color:var(--mute);font-size:.8125rem}
 .grp{margin:6px 0}
 .gt{font-size:.8125rem;font-weight:800;margin:12px 0 2px}
 .grp.com .gt{color:var(--com)}.grp.kyu .gt{color:var(--kyu)}.grp.ji .gt{color:var(--ji)}
@@ -148,6 +149,7 @@ details.grp>summary{cursor:pointer;font-size:.875rem;font-weight:700;color:var(-
 .none{font-size:.875rem;color:var(--mute);margin:4px 0}
 .aib{background:var(--panel);border-radius:12px;padding:8px 14px;margin:10px 0;font-size:.9375rem}
 .aib p{margin:6px 0}.aib ul{margin:4px 0;padding-left:1.2em}
+.aib .aifell{color:var(--mute);font-size:.8125rem}
 /* 내 답안 색 표시 */
 .my{background:var(--panel);border-radius:12px;padding:10px 14px;margin:10px 0}
 .my h3,.past h3{font-size:.875rem;margin:0 0 4px;color:var(--mute)}

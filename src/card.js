@@ -3,7 +3,7 @@ import * as C from './core.js';
 import {st, putDoc, putApp, delApp, allReady} from './store.js';
 import {S, ACT, CHG, $, esc, roman, hl, openSheet, closeSheet, toast, showTabs, app, bar, sess, pref, typeName} from './ui.js';
 import {now} from './clock.js';
-import {buildPrompt, gradeAi, aiErrText} from './ai.js';
+import {buildPrompt, gradeAiAuto, aiErrText} from './ai.js';
 
 const today = () => C.dayOf(now(), S.set.dayStart);
 const qOf = key => st.qmap[key];
@@ -130,7 +130,7 @@ const ansHead = (c, m) => { const h = Math.min(C.hitsOf(c.checks, m), m.req); re
 function ansHtml(c, q, m, note) {
   let h = `<section class="ans" id="ans"><div class="ah"><b>정답</b><span id="cnt">${ansHead(c, m)}</span></div>`;
   if (q.formula && c.mode) { const f = q.formula.find(x => x[0] === c.mode); if (f) h += `<p class="fm">${esc(c.mode)} 답안 = ${esc(f[1])}</p>`; }
-  if (c.aiUsed && (c.aiMsg || c.aiWrong.length)) h += `<div class="aib">${c.aiMsg ? '<p><b>AI 총평</b> ' + esc(c.aiMsg) + '</p>' : ''}${c.aiWrong.length ? '<p><b>틀렸거나 정답에 없는 내용</b></p><ul>' + c.aiWrong.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : ''}</div>`;
+  if (c.aiUsed && (c.aiMsg || c.aiWrong.length)) h += `<div class="aib">${c.aiFell ? '<p class="aifell">기본 모델 한도를 넘어 ' + esc(c.aiFell) + '로 채점했어요.</p>' : ''}${c.aiMsg ? '<p><b>AI 총평</b> ' + esc(c.aiMsg) + '</p>' : ''}${c.aiWrong.length ? '<p><b>틀렸거나 정답에 없는 내용</b></p><ul>' + c.aiWrong.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : ''}</div>`;
   h += '<p class="tap">기억한 항목을 누르면 놓친 항목이 쌓여요. 안 눌러도 돼요.</p>';
   for (const g of m.groups) {
     if (!g.items.length && !g.none) continue;
@@ -138,6 +138,7 @@ function ansHtml(c, q, m, note) {
     if (g.dim || g.fold) h += `<details class="grp ${g.tag}${g.dim ? ' dim' : ''}"><summary>${esc(g.dim ? g.note : g.title)} ${g.items.length}개</summary>${list}</details>`;
     else h += `<div class="grp ${g.tag}">${C.isCommon(q) ? '<p class="gt">' + esc(g.title) + ' ' + g.items.length + '</p>' : ''}${list}</div>`;
   }
+  h += '<p class="askg"><button class="lnk" data-act="askGem">제미나이에게 묻기</button><small>문제·모범답안·내 답을 복사하고 제미나이를 열어요</small></p>';
   return h + '</section>';
 }
 function moreHtml(c, q) {
@@ -363,9 +364,10 @@ async function aiGrade() {
   if (!text.trim()) { c.aiMsg = '먼저 답을 써 주세요.'; renderCard(); return; }
   const m = C.subModel(q, c.si, c.mode);
   const prompt = buildPrompt({stem: C.stemOf(q, c.mode), label: m.label, subq: q.subs.length > 1 || m.q ? m.q : '', items: m.rel, req: m.req, n: m.n, text});
-  c.aiBusy = true; c.aiMsg = 'AI가 채점하는 중이에요.'; renderCard();
+  c.aiBusy = true; c.aiFell = ''; c.aiMsg = 'AI가 채점하는 중이에요.'; renderCard();
   try {
-    const res = await gradeAi({key: S.set.aiKey, model: S.set.aiModel, prompt});
+    const {res, used, fell} = await gradeAiAuto({key: S.set.aiKey, model: S.set.aiModel, fallback: S.set.aiFallback, prompt});
+    c.aiFell = fell ? used : '';
     const ids = new Set(m.rel.map(it => it.id));
     for (const r of Array.isArray(res?.items) ? res.items : []) {
       const id = String(r?.id ?? ''); if (!ids.has(id)) continue;
@@ -385,6 +387,33 @@ async function aiGrade() {
   }
 }
 ACT.aig = () => aiGrade();
+
+/* ---------- 제미나이에게 묻기: 구독 중인 제미나이 앱에서 자세히 묻는다(앱 기록에는 남지 않음) ---------- */
+export function askText(q, c) {
+  const m = C.subModel(q, c.si, c.mode), my = String(c.texts?.[c.si] || '').trim();
+  const sub = q.subs.length > 1 || m.q ? '\n' + (m.label ? m.label + ' ' : '') + m.q : '';
+  return (my ? '산업안전지도사 2차(건설안전) 공부 중이야. 아래 문제의 모범답안과 내 답을 견줘서 빠지거나 틀린 내용을 짚어 주고, 헷갈리기 쉬운 점과 외우기 쉬운 방법도 알려 줘.'
+    : '산업안전지도사 2차(건설안전) 공부 중이야. 아래 문제와 모범답안의 핵심을 쉽게 풀어 주고, 헷갈리기 쉬운 점과 외우기 쉬운 방법을 알려 줘.')
+    + (m.n ? '\n이 문제는 ' + m.req + '가지만 쓰면 돼.' : '')
+    + '\n\n[문제]\n' + C.stemOf(q, c.mode) + sub
+    + '\n\n[모범답안]\n' + m.rel.map(it => '- ' + it.t).join('\n')
+    + (my ? '\n\n[내 답]\n' + my : '');
+}
+const GEM = 'https://gemini.google.com/app';
+ACT.askGem = async () => {
+  const c = S.card, q = qOf(c.key); keepText();
+  const t = askText(q, c);
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) {
+    openSheet('ask', `<h2>제미나이에게 묻기</h2><p class="hint2">자동 복사가 안 됐어요. 아래 글을 길게 눌러 모두 복사한 뒤 제미나이 입력 칸에 붙여 넣어 주세요.</p>
+      <textarea readonly rows="10" style="width:100%">${esc(t)}</textarea>
+      <div class="row" style="margin-top:12px"><button class="sec" data-act="sheetClose" style="flex:1">닫기</button><button class="pri" data-act="askOpen" style="flex:1">제미나이 열기</button></div>`);
+    return;
+  }
+  toast('문제와 답을 복사했어요. 제미나이 입력 칸에 붙여 넣어 주세요.', 4000);
+  window.open(GEM, '_blank', 'noopener');
+};
+ACT.askOpen = () => { closeSheet(); window.open(GEM, '_blank', 'noopener'); };
 
 /* ---------- 다른 간격(더보기): 1주·2주·직접 넣기·날짜 고르기 ---------- */
 ACT.moreSheet = () => {

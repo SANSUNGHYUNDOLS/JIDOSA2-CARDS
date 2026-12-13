@@ -2,7 +2,7 @@
 
 export const DEF = {
   examDate: '2027-06-05', newPerDay: 10, dayStart: 4, aheadMin: 20,
-  aiKey: '', aiModel: 'gemini-3.8-flash', lastBackupAt: 0
+  aiKey: '', aiModel: 'gemini-3.8-flash', aiFallback: 'gemini-3.5-flash-lite', lastBackupAt: 0
 };
 const num = (v, d, lo, hi) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
 
@@ -14,6 +14,7 @@ export function normSettings(s) {
     newPerDay: Math.round(num(s.newPerDay, DEF.newPerDay, 0, 100)),
     dayStart: Math.round(num(s.dayStart, 4, 0, 23)), aheadMin: Math.round(num(s.aheadMin, 20, 0, 60)),
     aiKey: typeof s.aiKey === 'string' ? s.aiKey : '', aiModel: (typeof s.aiModel === 'string' && s.aiModel.trim()) || DEF.aiModel,
+    aiFallback: typeof s.aiFallback === 'string' ? s.aiFallback.trim() : DEF.aiFallback,
     lastBackupAt: Number(s.lastBackupAt) || 0
   };
 }

@@ -241,3 +241,45 @@ test('회독 진도: 회독마다 수·묶음, 최근 7일 속도, 3회독 끝 �
   const idle = C.progressOf(qs, {a: {r3: [{d: '2026-11-01', p: 10}], hist: [{d: '2026-11-01', p: 10}]}}, set, now);
   assert.equal(idle.rate, 0); assert.equal(idle.finish, ''); assert.equal(idle.need, Math.ceil(11 / 48));
 });
+
+test('AI 채점: 기본 모델 하루 한도면 보조 모델로, 그날은 기본 모델을 건너뜀', async () => {
+  const {gradeAiAuto, gradeAi, ptDay} = await import('../src/ai.js');
+  const mem = {}, store = {getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; }};
+  const calls = [];
+  const mk = (fail) => async ({model}) => { calls.push(model); const f = fail[model]; if (f) throw f; return {ok: model}; };
+  // 1) 기본 모델이 되면 그대로
+  let r = await gradeAiAuto({key: 'k', model: 'A', fallback: 'B', prompt: 'p', store, call: mk({})});
+  assert.deepEqual([r.used, r.fell, calls.join()], ['A', false, 'A']);
+  // 2) 분당 한도(429, PerDay 아님): 이번만 B, 건너뛰기 기록 없음
+  calls.length = 0; r = await gradeAiAuto({key: 'k', model: 'A', fallback: 'B', prompt: 'p', store, call: mk({A: {code: 'rate', daily: false}})});
+  assert.deepEqual([r.used, r.fell, calls.join(), mem['jd.aiSkip']], ['B', true, 'A,B', undefined]);
+  // 3) 하루 한도: B로 채점하고 오늘(태평양 날짜)은 A를 건너뜀
+  calls.length = 0; r = await gradeAiAuto({key: 'k', model: 'A', fallback: 'B', prompt: 'p', store, call: mk({A: {code: 'rate', daily: true}})});
+  assert.deepEqual([r.used, calls.join(), JSON.parse(mem['jd.aiSkip'])], ['B', 'A,B', {model: 'A', day: ptDay()}]);
+  calls.length = 0; r = await gradeAiAuto({key: 'k', model: 'A', fallback: 'B', prompt: 'p', store, call: mk({})});
+  assert.deepEqual([r.used, r.fell, calls.join()], ['B', true, 'B']);
+  // 4) 날짜가 바뀌면 다시 A
+  mem['jd.aiSkip'] = JSON.stringify({model: 'A', day: '2000-01-01'});
+  calls.length = 0; r = await gradeAiAuto({key: 'k', model: 'A', fallback: 'B', prompt: 'p', store, call: mk({})});
+  assert.equal(calls.join(), 'A');
+  // 5) 보조 모델이 비었거나, 잔액 없음(402)·키 오류는 넘어가지 않음
+  await assert.rejects(gradeAiAuto({key: 'k', model: 'A', fallback: '', prompt: 'p', store: {getItem: () => null, setItem() {}}, call: mk({A: {code: 'rate', daily: true}})}), e => e.code === 'rate');
+  await assert.rejects(gradeAiAuto({key: 'k', model: 'A', fallback: 'B', prompt: 'p', store, call: mk({A: {code: 'pay'}})}), e => e.code === 'pay');
+  // 6) 실제 호출: 429 응답 본문의 PerDay로 하루 한도를 가림, 402는 pay
+  Object.defineProperty(globalThis, 'navigator', {value: {onLine: true}, configurable: true});
+  const of = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response('{"error":{"code":429,"details":[{"violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}', {status: 429});
+    await assert.rejects(gradeAi({key: 'k', model: 'gemini-3.8-flash', prompt: 'p'}), e => e.code === 'rate' && e.daily === true);
+    globalThis.fetch = async () => new Response('{"error":{"code":429,"details":[{"violations":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]}]}}', {status: 429});
+    await assert.rejects(gradeAi({key: 'k', model: 'gemini-3.8-flash', prompt: 'p'}), e => e.code === 'rate' && e.daily === false);
+    globalThis.fetch = async () => new Response('{}', {status: 402});
+    await assert.rejects(gradeAi({key: 'k', model: 'gemini-3.8-flash', prompt: 'p'}), e => e.code === 'pay');
+    let body = null; globalThis.fetch = async (u, o) => { body = JSON.parse(o.body); return new Response(JSON.stringify({candidates: [{content: {parts: [{text: '{"items":[]}'}]}}]}), {status: 200}); };
+    await gradeAi({key: 'k', model: 'gemini-3.5-flash-lite', prompt: 'p'});
+    assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'low');
+  } finally { globalThis.fetch = of; }
+  // 설정: 빈칸은 끔, 없으면 Flash-Lite
+  assert.equal(C.normSettings({}).aiFallback, 'gemini-3.5-flash-lite');
+  assert.equal(C.normSettings({aiFallback: ' '}).aiFallback, '');
+});

@@ -42,7 +42,10 @@ export async function gradeAi({key, model, prompt, timeoutMs = 45000}) {
       // Gemini 3 이후: temperature는 기본값을 두라고 권함(빼기). 채점은 생각 단계를 낮춰 빠르게(thinkingLevel low). 2.x 모델에는 보내지 않는다.
       body: JSON.stringify({contents: [{role: 'user', parts: [{text: prompt}]}], generationConfig: Object.assign({responseMimeType: 'application/json'}, +(/^gemini-(\d+)/.exec(model)?.[1] || 0) >= 3 ? {thinkingConfig: {thinkingLevel: 'low'}} : {})})
     });
-    if (!res.ok) throw {code: res.status === 429 ? 'rate' : (res.status === 400 || res.status === 401 || res.status === 403) ? 'key' : res.status === 404 ? 'model' : 'http', status: res.status};
+    if (!res.ok) {
+      const body = res.status === 429 ? await res.text().catch(() => '') : '';
+      throw {code: res.status === 429 ? 'rate' : res.status === 402 ? 'pay' : (res.status === 400 || res.status === 401 || res.status === 403) ? 'key' : res.status === 404 ? 'model' : 'http', status: res.status, daily: /PerDay/i.test(body)};
+    }
     const j = await res.json();
     const t = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
     if (!t) throw {code: 'empty'};
@@ -54,8 +57,26 @@ export async function gradeAi({key, model, prompt, timeoutMs = 45000}) {
   } finally { clearTimeout(tm); }
 }
 
+/* 무료 한도는 모델마다 따로다(같은 키로 3.8 Flash 하루 20번을 쓴 뒤 Flash-Lite를 더 쓸 수 있음).
+   기본 모델이 429면 보조 모델로 한 번 더 부른다. 하루 한도(PerDay)였으면 태평양 시간 날짜가 바뀔 때까지
+   (한국 오후 5시, 3~11월은 4시) 이 기기에서는 기본 모델을 건너뛴다. 402(선결제 잔액 없음)는 넘어가지 않는다(같은 결제 계정이면 다 멈춤). */
+export const ptDay = (ms = Date.now()) => new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(new Date(ms));
+const SKIP = 'jd.aiSkip';
+export async function gradeAiAuto({key, model, fallback, prompt, store = globalThis.localStorage, call = gradeAi}) {
+  const fb = String(fallback || '').trim(), day = ptDay();
+  let skip = null; try { skip = JSON.parse(store?.getItem(SKIP) || 'null'); } catch (e) {}
+  if (!(fb && fb !== model && skip?.model === model && skip?.day === day)) {
+    try { return {res: await call({key, model, prompt}), used: model, fell: false}; }
+    catch (e) {
+      if (!(e?.code === 'rate' && fb && fb !== model)) throw e;
+      if (e.daily) try { store?.setItem(SKIP, JSON.stringify({model, day})); } catch (x) {}
+    }
+  }
+  return {res: await call({key, model: fb, prompt}), used: fb, fell: true};
+}
+
 export const aiErrText = code => ({
   no_key: 'AI 채점은 설정에 Gemini API 키를 넣으면 켜져요.', offline: 'AI 채점을 지금 쓸 수 없어요(오프라인). 항목을 직접 체크해 주세요.',
-  rate: 'AI 채점을 지금 쓸 수 없어요(사용 한도). 잠시 뒤에 다시 누르거나, 하루 한도를 다 썼으면 내일 다시 써 주세요.', key: 'AI 채점을 지금 쓸 수 없어요(키를 확인해 주세요).',
+  rate: 'AI 채점을 지금 쓸 수 없어요(사용 한도). 잠시 뒤에 다시 누르거나, 하루 한도를 다 썼으면 오후 5시(3~11월은 4시) 뒤에 다시 써 주세요.', pay: 'AI 채점을 지금 쓸 수 없어요(결제 잔액이 없어요). AI Studio에서 충전하거나 무료 키로 바꿔 주세요.', key: 'AI 채점을 지금 쓸 수 없어요(키를 확인해 주세요).',
   model: 'AI 채점을 지금 쓸 수 없어요(설정의 모델 이름을 확인해 주세요).', timeout: 'AI 채점을 지금 쓸 수 없어요(응답이 늦어요).'
 }[code] || 'AI 채점을 지금 쓸 수 없어요. 항목을 직접 체크해 주세요.');

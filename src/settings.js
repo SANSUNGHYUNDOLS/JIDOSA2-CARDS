@@ -38,6 +38,8 @@ export function renderSettings() {
   <section class="setg"><h2>AI 채점(선택)</h2><p class="note">본인 Gemini API 키(aistudio.google.com/apikey)를 넣으면 카드의 '쓰기'에 AI 채점 단추가 생겨요. 키는 본인 Firebase 설정 문서에만 저장하고 백업 파일에는 넣지 않아요. 무료 등급으로 보낸 답안은 구글 서비스 개선에 쓰일 수 있어요.</p>
     <label class="note" for="aikey">API 키</label><div class="row"><input type="password" id="aikey" data-chg="aiKey" value="${esc(s.aiKey)}" autocomplete="off" style="flex:1"><button class="sec sm" data-act="aiShow">보기</button></div>
     <label class="note" for="aimodel">모델 이름</label><input type="text" id="aimodel" data-chg="set" data-k="aiModel" value="${esc(s.aiModel)}" autocomplete="off">
+    <label class="note" for="aifb">한도를 넘으면 쓸 모델(빈칸이면 넘어가지 않음)</label><input type="text" id="aifb" data-chg="set" data-k="aiFallback" value="${esc(s.aiFallback)}" autocomplete="off">
+    <p class="note">무료 한도는 모델마다 따로예요. 기본 모델의 하루 한도를 다 쓰면 같은 키로 이 모델이 채점해요. 하루 한도는 오후 5시(3~11월은 4시)에 다시 채워져요.</p>
     <p class="note">${s.aiKey ? '키가 있어요.' : '키가 없어요. AI 채점 단추는 보이지 않아요.'} ${s.aiKey ? '<button class="lnk" data-act="aiDel">키 지우기</button>' : ''}</p></section>
   <section class="setg"><h2>백업과 복원</h2><p class="note">문항 원문을 뺀 기록·메모·답안·설정을 JSON 파일 하나로 내려받아요. 마지막 백업: ${esc(lb)}</p>
     <button class="pri" data-act="backup">백업 파일 내려받기</button>

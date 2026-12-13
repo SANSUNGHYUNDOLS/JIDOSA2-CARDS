@@ -401,6 +401,7 @@ await step('12. AI 채점: 키가 없으면 단추 없음, 흉내 응답으로 �
       if (!String(u).includes('generativelanguage.googleapis.com')) return of(u, o);
       window.__aiCalls.push({u: String(u), key: o.headers['x-goog-api-key'], body: JSON.parse(o.body)});
       if (window.__aiMode === 'fail') return Promise.resolve(new Response('{"error":{"code":500}}', {status: 500}));
+      if (window.__aiMode === 'daily' && String(u).includes('/models/gemini-3.8-flash:')) return Promise.resolve(new Response('{"error":{"code":429,"details":[{"violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}', {status: 429}));
       const res = {items: [{id: '0-a-0', s: 'hit', why: ''}, {id: '0-a-1', s: 'part', why: '수치 틀림'}, {id: '0-a-2', s: 'miss', why: '빠짐'}],
         wrong: ['77m는 정답에 없음'], comment: '흉내 총평', segs: [{t: ans.slice(0, ans.length - 4), s: 'ok'}, {t: ' 77m', s: 'wrong'}]};
       return Promise.resolve(new Response(JSON.stringify({candidates: [{content: {parts: [{text: JSON.stringify(res)}]}}]}), {status: 200, headers: {'Content-Type': 'application/json'}}));
@@ -413,6 +414,31 @@ await step('12. AI 채점: 키가 없으면 단추 없음, 흉내 응답으로 �
   assert(r.on === 1 && r.part && r.x.includes('77m') && r.o >= 1 && /AI 표시/.test(r.head), JSON.stringify(r).slice(0, 300));
   assert(r.call.key === 'test-key' && r.call.body.generationConfig.responseMimeType === 'application/json' && /segs/.test(r.call.body.contents[0].parts[0].text), '요청 모양');
   await pA.screenshot({path: OUT + '/e12-ai.png', fullPage: true});
+  // 하루 한도: 기본 모델 429(PerDay) → 같은 키로 보조 모델(Flash-Lite)이 채점, 그다음은 보조 모델만 부름
+  await J(pA, () => { window.__aiMode = 'daily'; localStorage.removeItem('jd.aiSkip'); });
+  const qd = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+  await open(pA, qd.key); await pA.waitForSelector('#ta'); await pA.type('#ta', '하루 한도 시험 답');
+  const n0 = await J(pA, () => window.__aiCalls.length);
+  await pA.click('[data-act=aig]'); await pA.waitForSelector('.ans');
+  const fb = await J(pA, (n0) => ({note: document.querySelector('.aifell')?.textContent || '', models: window.__aiCalls.slice(n0).map(c => c.u.split('/models/')[1].split(':')[0])}), n0);
+  assert(/gemini-3\.5-flash-lite로 채점/.test(fb.note) && fb.models.join() === 'gemini-3.8-flash,gemini-3.5-flash-lite', JSON.stringify(fb));
+  const qd2 = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+  await open(pA, qd2.key); await pA.waitForSelector('#ta'); await pA.type('#ta', '하루 한도 다음 답');
+  const n1 = await J(pA, () => window.__aiCalls.length);
+  await pA.click('[data-act=aig]'); await pA.waitForSelector('.ans');
+  const fb2 = await J(pA, (n1) => window.__aiCalls.slice(n1).map(c => c.u.split('/models/')[1].split(':')[0]).join(), n1);
+  assert(fb2 === 'gemini-3.5-flash-lite', '그다음도 기본 모델을 부름: ' + fb2);
+  // 제미나이에게 묻기: 문제·모범답안·내 답을 복사하고 제미나이를 엶(정답을 연 뒤)
+  const ask = await J(pA, async () => {
+    let copied = '', opened = '';
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { copied = t; }}, configurable: true});
+    const wo = window.open; window.open = u => { opened = u; return null; };
+    document.querySelector('[data-act=askGem]').click();
+    await new Promise(r => setTimeout(r, 300));
+    window.open = wo;
+    return {copied, opened};
+  });
+  assert(/\[문제\]\n/.test(ask.copied) && /\[모범답안\]\n- /.test(ask.copied) && /\[내 답\]\n하루 한도 다음 답/.test(ask.copied) && ask.opened === 'https://gemini.google.com/app', JSON.stringify(ask).slice(0, 300));
   await J(pA, () => { window.__aiMode = 'fail'; });
   const q2 = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
   await open(pA, q2.key); await pA.waitForSelector('#ta'); await pA.type('#ta', '실패 시험 답');
@@ -421,7 +447,7 @@ await step('12. AI 채점: 키가 없으면 단추 없음, 흉내 응답으로 �
   await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
   await go(pA, '#settings'); await pA.waitForSelector('#aikey'); await J(pA, () => { const i = document.querySelector('#aikey'); i.value = ''; i.dispatchEvent(new Event('change', {bubbles: true})); });
   await waitFor(pA, () => window.__jd.S.set.aiKey === '');
-  return '모델 ' + r.call.u.split('/models/')[1].split(':')[0] + ', 실패 때 안내 후 정답 보기 됨';
+  return '모델 ' + r.call.u.split('/models/')[1].split(':')[0] + ', 하루 한도 때 Flash-Lite로 넘어감, 제미나이에게 묻기 복사·열기, 실패 때 안내 후 정답 보기 됨';
 });
 
 await step('13. 데이터는 글자로만 들어가고(innerHTML에 그대로 넣지 않음), 앱을 열 때 Firestore에 쓰지 않음', async () => {
