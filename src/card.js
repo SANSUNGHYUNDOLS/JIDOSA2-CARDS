@@ -203,8 +203,9 @@ export function renderBar() {
   } else {
     const ck = C.checkTally(q, c.mode, c.checks, c.ck), {d, inner} = drillNow(), re = !!c.first && Object.keys(c.first).length > 0;
     const ck0 = re ? (f => C.checkTally(q, c.mode, f.checks, f.ck))(firstView(c)) : null;
-    const lab = re ? (ck0 ? '처음 ' + ck0.got + '/' + ck0.need + (ck ? ' · 다시 ' + ck.got + '/' + ck.need : '') : (ck ? '다시 ' + ck.got + '/' + ck.need + ' · ' : '') + '기록은 처음 푼 것')
-      : ck ? '기억함 ' + ck.got + '/' + ck.need : inner ? '반복 묶음 ' + d.round + '/' + d.rounds + '회차' : '언제 다시 볼까요?';
+    const nRe = re ? Object.values(c.first).reduce((a, f) => a + f.n, 0) : 0;
+    const lab = (ck ? '기억함 ' + ck.got + '/' + ck.need : inner ? '반복 묶음 ' + d.round + '/' + d.rounds + '회차' : '언제 다시 볼까요?')
+      + (re ? ' · 다시 ' + nRe + '번' + (ck0 ? '(처음 ' + ck0.got + '/' + ck0.need + ')' : '') : '');
     const rt = `<span class="rtr"><button class="lnk" data-act="retry" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">↺ 다시 풀기</button>${q.subs.length > 1 ? '<button class="lnk" data-act="retryAll">물음 1부터</button>' : ''}</span>`;
     const head = `<p class="sug"><span id="bcnt">${lab}${c.hintUsed ? ' · 힌트 씀' : ''}</span>${rt}</p>`;
     b.innerHTML = inner
@@ -265,7 +266,7 @@ ACT.solve = b => { // 카드 밖(오늘 화면 등)에서 바꾸면 지금 화�
   keepText(); S.solve = b.dataset.v; pref.set('solve', S.solve); if (S.card) S.card.writing = S.solve === 'type';
   if (S.card && S.view === 'card') { renderCard(); if (S.card.writing && !S.card.revealed) $('#ta')?.focus(); } else ACT._rerender?.();
 };
-ACT.hint = () => { const c = S.card; keepText(); c.hint = Math.min(3, c.hint + 1); if (!c.first?.[c.si]) c.hintUsed = true; renderCard(); };
+ACT.hint = () => { const c = S.card; keepText(); c.hint = Math.min(3, c.hint + 1); c.hintUsed = true; renderCard(); };
 ACT.wr = () => { const c = S.card; keepText(); c.writing = !c.writing; renderCard(); if (c.writing) $('#ta')?.focus(); };
 ACT.rev = () => reveal();
 ACT.nx = () => nextSub();
@@ -307,7 +308,6 @@ export function choose(pick) {
   if (!allReady()) { toast('기록을 아직 받는 중이에요. 잠시 뒤 다시 눌러 주세요.'); return; }
   const {d, inner} = drillNow();
   if (!pick && !inner) return;
-  firstBack(c); // 다시 푼 물음은 처음 푼 것(체크·내 답안)으로 기록
   const n = now(), ctx = {q, now: n, set: S.set, ck: C.checkTally(q, c.mode, c.checks, c.ck), hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || '', drill: d ? d.round : null};
   const rec = inner ? C.applyRound(st.recs[key], ctx) : C.applyPick(st.recs[key], pick, ctx);
   putDoc('rec', key, rec);
@@ -321,9 +321,9 @@ export function choose(pick) {
   nextCard();
 }
 
-/* ---------- 다시 풀기: 정답을 본 뒤 외웠다가 바로 다시 푼다. 기록(놓친 항목·체크 수·내 답안)은 처음 푼 것으로 남긴다. ---------- */
+/* ---------- 다시 풀기: 정답을 본 뒤 외웠다가 바로 다시 푼다. 기록(기억한 수·놓친 항목·내 답안·힌트)은 다시 푼 결과(사용자 결정 2026-12-13). 처음 푼 체크는 막대 머리에 보이려고만 둔다. ---------- */
 const subKeys = (o, si) => Object.keys(o || {}).filter(k => k.startsWith(si + '-'));
-function keepFirst(c, si) { // 그 물음을 처음 푼 것은 한 번만 따로 둔다
+function keepFirst(c, si) { // 그 물음을 처음 푼 체크는 한 번만 따로 둔다(보이기만)
   const f = (c.first ||= {});
   if (f[si]) { f[si].n++; return; }
   f[si] = {n: 1, checks: Object.fromEntries(subKeys(c.checks, si).map(k => [k, c.checks[k]])), ck: !!c.ck?.[si], text: c.texts[si] || '', marks: c.marks[si] || null, segsOk: !!c.segsOk[si]};
@@ -335,16 +335,11 @@ function clearSub(c, si) {
   c.texts[si] = ''; delete c.marks[si]; delete c.keep[si]; delete c.segsOk[si];
   sess.set('draft:' + c.key + ':' + si, null);
 }
-/** 처음 푼 것으로 돌려놓은 체크(c는 그대로 둔다). */
+/** 처음 푼 것으로 돌려놓은 체크(c는 그대로 둔다). 막대 머리의 '처음 N/M'에만 쓴다. */
 function firstView(c) {
   const checks = Object.assign({}, c.checks), ck = Object.assign({}, c.ck || {});
   for (const [si, f] of Object.entries(c.first || {})) { for (const k of subKeys(checks, si)) delete checks[k]; Object.assign(checks, f.checks); if (f.ck) ck[si] = true; else delete ck[si]; }
   return {checks, ck};
-}
-function firstBack(c) {
-  if (!c.first) return;
-  const v = firstView(c); c.checks = v.checks; c.ck = v.ck;
-  for (const [si, f] of Object.entries(c.first)) { c.texts[si] = f.text; if (f.marks) c.marks[si] = f.marks; else delete c.marks[si]; if (f.segsOk) c.segsOk[si] = true; else delete c.segsOk[si]; }
 }
 /** all이면 물음 1부터, 아니면 지금 물음만 정답을 가리고 다시. */
 export function retry(all) {
@@ -356,7 +351,7 @@ export function retry(all) {
   c.writing = S.solve === 'type' || c.writing;
   renderCard(); window.scrollTo(0, 0);
   if (c.writing) $('#ta')?.focus();
-  toast((all ? '물음 1부터 다시 풀어요.' : '정답을 가렸어요. 다시 풀어 보세요.') + ' 기록은 처음 푼 것으로 남아요.');
+  toast(all ? '물음 1부터 다시 풀어요. 기록은 다시 푼 결과로 남아요.' : '정답을 가렸어요. 다시 풀어 보세요. 기록은 다시 푼 결과로 남아요.');
 }
 ACT.retry = () => retry(false);
 ACT.retryAll = () => retry(true);
@@ -382,7 +377,7 @@ async function aiGrade() {
     c.aiMsg = String(res?.comment || '').slice(0, 240);
     const ms = C.marksFromSegs(text, res?.segs, c.keep[c.si]);
     if (ms) { c.marks[c.si] = ms; c.segsOk[c.si] = true; }
-    if (!c.first?.[c.si]) c.aiUsed = true; c.aiBusy = false;
+    c.aiUsed = true; c.aiBusy = false;
     if (S.card === c) reveal();
   } catch (e) {
     c.aiBusy = false; c.aiMsg = aiErrText(e?.code);

@@ -332,13 +332,13 @@ await step('9. 내 키워드가 정답 글에서 칠해지고 메모가 새로 �
   return '칠한 낱말 ' + [...new Set(marks)].join(', ') + ' · 고친 두문자가 B에 보이고 원래대로 돌아감';
 });
 
-await step('10. 지난 내 답안(색 표시)이 다음에 정답을 열 때 보임, 다시 풀기(정답 가리고 다시, 기록은 처음 푼 것)', async () => {
+await step('10. 지난 내 답안(색 표시)이 다음에 정답을 열 때 보임, 다시 풀기(정답 가리고 다시, 기록은 다시 푼 결과)', async () => {
   await open(pA, qBlank.key);
   await pA.click('[data-act=rev]'); await pA.waitForSelector('.past');
   const cls = await J(pA, () => [...document.querySelectorAll('.past .mk')].map(e => e.className.trim()));
   assert(cls.some(c => /q$/.test(c)) && cls.some(c => /x$/.test(c)), '지난 답안 색 ' + cls);
   await pA.screenshot({path: OUT + '/e10-past.png', fullPage: true});
-  // 다시 풀기: 처음에는 항목 하나만 체크 → 정답 가리고 다시 → 모두 체크 → 1일. 기록(got)은 처음 것
+  // 다시 풀기: 처음에는 항목 하나만 체크 → 정답 가리고 다시 → 모두 체크 → 1일. 기록(got·놓친 항목)은 다시 푼 결과
   const qR = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1 && (q.subs[0].answer || []).length >= 3);
   await open(pA, qR.key); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
   await J(pA, () => document.querySelector('.ans button.it').click());
@@ -351,7 +351,7 @@ await step('10. 지난 내 답안(색 표시)이 다음에 정답을 열 때 보
   await waitFor(pA, k => window.__jd.st.recs[k]?.reps === 1 && window.__jd.store.pending() === 0, qR.key);
   await sleep(500); // 저장이 끝나 다시 그려진 뒤 다음 단계로
   const rr = await rec(pA, qR.key), h = rr.hist[rr.hist.length - 1];
-  assert(h.got === 1 && h.need >= 3 && /처음 1\//.test(head) && /다시 (\d+)\/\1/.test(head) && Object.keys(rr.miss || {}).length === h.need - 1, '다시 풀기 기록 ' + JSON.stringify([h.got, h.need, head, rr.miss]));
+  assert(h.got === h.need && h.need >= 3 && /^기억함 (\d+)\/\1 · 다시 1번\(처음 1\/\1\)/.test(head) && Object.keys(rr.miss || {}).length === 0, '다시 풀기 기록 ' + JSON.stringify([h.got, h.need, head, rr.miss]));
   return '지난 답안 표시 ' + cls.filter(c => / (o|x|q)$/.test(c)).length + '곳 · 다시 풀기 "' + head + '" → 기록 ' + h.got + '/' + h.need;
 });
 
