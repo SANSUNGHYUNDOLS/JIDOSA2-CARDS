@@ -41,9 +41,10 @@ export function nextCard() {
 }
 function openCard(key) {
   const q = qOf(key), rec = st.recs[key];
-  const mode = C.isCommon(q) ? (rec?.mode === '규칙형' ? '지침형' : rec?.mode === '지침형' ? '규칙형' : '규칙형') : null;
+  // 공통 문항: 처음에는 문제 글의 형(stem_src)으로, 그다음부터는 지난번과 다른 형으로 번갈아 낸다
+  const mode = C.isCommon(q) ? (rec?.mode === '규칙형' ? '지침형' : rec?.mode === '지침형' ? '규칙형' : q.stem_src === '지침형' ? '지침형' : '규칙형') : null;
   S.card = {key, mode, si: 0, revealed: false, hint: 0, hintUsed: false, writing: S.solve === 'type', texts: {}, marks: {}, keep: {}, segsOk: {},
-    checks: {}, ck: {}, ai: {}, aiMsg: '', aiWrong: [], aiBusy: false, aiUsed: false, peek: {}, subDone: [], openedAt: now()};
+    checks: {}, ck: {}, ai: {}, aiMsg: '', aiWrong: [], aiBusy: false, aiUsed: false, peek: {}, subDone: [], openedAt: now(), focusTa: true};
   saveSess();
   if (location.hash !== '#card') location.hash = '#card'; else renderCard();
   window.scrollTo(0, 0);
@@ -78,7 +79,7 @@ function hintHtml(c, q, m) {
   const L = [], kw = st.notes[c.key]?.kw || [];
   const first = t => { const b = /^([ㄱ-ㅎ]):\s*(.*)$/.exec(t); return b ? b[1] + ' ' + b[2].slice(0, 1) + '…' : t.slice(0, 2) + '…'; };
   if (c.hint >= 1) { if (kw.length) L.push(['내 키워드', kw.join(' · ')]); L.push(['두문자', q.mnem || '이 문항은 두문자가 없어요']); }
-  if (c.hint >= 2) L.push(['핵심어', q.key || '없음']);
+  if (c.hint >= 2) L.push(['핵심어', q.kword || '없음']); // q.key는 기록 번호라 쓰지 않는다
   if (c.hint >= 3) L.push(['첫 글자', m.rel.slice(0, m.req).map(it => first(it.t)).join(' · ')]);
   return '<div class="hint">' + L.map(([a, b]) => `<p><b>${a}</b>${esc(b)}</p>`).join('') + '</div>';
 }
@@ -165,7 +166,7 @@ export function renderCard() {
   S.view = 'card'; showTabs(null);
   const m = C.subModel(q, c.si, c.mode), rec = st.recs[c.key], note = st.notes[c.key], pg = progress();
   app().innerHTML = `
-  <header class="band top"><div class="wrap wide2"><button class="ghost" data-act="go" data-to="today" aria-label="오늘 화면으로">← 나가기</button>
+  <header class="band top"><div class="wrap wide2"><button class="ghost" data-act="go" data-to="today" aria-label="오늘 화면으로">←<span class="lbl"> 나가기</span></button>
     <div class="prog" aria-hidden="true"><span style="width:${pg.pct}%"></span></div><small>${esc(pg.txt)}</small>
     <button class="ghost" data-act="memo" aria-label="내 메모(M)">메모</button><button class="ghost" data-act="sched" aria-label="이 문항 일정">⋯</button>
     <button class="ghost" data-act="fs" aria-label="글자 크기 바꾸기">가</button></div></header>
@@ -182,6 +183,7 @@ export function renderCard() {
     ${c.revealed ? myAnsHtml(c) + pastHtml(c) + ansHtml(c, q, m, note) : ''}
   </main><aside class="side">${memoBox(c, note)}${c.revealed ? moreHtml(q) : ''}</aside></div></div>`;
   renderBar();
+  if (c.focusTa) { c.focusTa = false; if (c.writing && !c.revealed) $('#ta')?.focus({preventScroll: true}); } // 타이핑이면 카드를 열 때 입력 칸에
   saveSess();
 }
 export function renderBar() {
@@ -233,6 +235,7 @@ ACT.contToday = () => { if (!S.sess || S.sess.kind !== 'today') S.sess = {kind: 
 
 /* ---------- 동작 ---------- */
 const keepText = () => { const ta = $('#ta'); if (ta && S.card) S.card.texts[S.card.si] = ta.value; };
+const ready = () => allReady() || (toast('기록을 아직 받는 중이에요. 잠시 뒤 다시 눌러 주세요.'), false);
 CHG.ta = el => { if (!S.card) return; S.card.texts[S.card.si] = el.value; sess.set('draft:' + S.card.key + ':' + S.card.si, el.value); saveSess(); };
 ACT.item = btn => {
   const c = S.card, id = btn.dataset.id, q = qOf(c.key);
@@ -242,8 +245,17 @@ ACT.item = btn => {
   renderBar(); saveSess();
 };
 ACT.peek = b => { if (S.card.revealed) return; keepText(); S.card.peek[b.dataset.bl] = true; renderCard(); };
-ACT.mode = b => { const c = S.card; keepText(); c.mode = b.dataset.mode; c.checks = {}; c.ck = {}; c.ai = {}; c.marks = {}; c.keep = {}; c.segsOk = {}; renderCard(); };
-ACT.solve = b => { keepText(); S.solve = b.dataset.v; pref.set('solve', S.solve); if (S.card) { S.card.writing = S.solve === 'type'; renderCard(); if (S.card.writing && !S.card.revealed) $('#ta')?.focus(); } else ACT._rerender?.(); };
+ACT.mode = b => {
+  const c = S.card; keepText(); if (c.mode === b.dataset.mode) return;
+  const back = c.si > 0; // 물음 2부터 형을 바꾸면 앞 물음도 그 형으로 다시 푼다
+  c.mode = b.dataset.mode; c.checks = {}; c.ck = {}; c.ai = {}; c.marks = {}; c.keep = {}; c.segsOk = {};
+  if (back) { c.si = 0; c.subDone = []; c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = []; }
+  renderCard(); if (back) toast('물음 1부터 ' + c.mode + '으로 다시 풀어요.');
+};
+ACT.solve = b => { // 카드 밖(오늘 화면 등)에서 바꾸면 지금 화면에 머문다
+  keepText(); S.solve = b.dataset.v; pref.set('solve', S.solve); if (S.card) S.card.writing = S.solve === 'type';
+  if (S.card && S.view === 'card') { renderCard(); if (S.card.writing && !S.card.revealed) $('#ta')?.focus(); } else ACT._rerender?.();
+};
 ACT.hint = () => { const c = S.card; keepText(); c.hint = Math.min(3, c.hint + 1); c.hintUsed = true; renderCard(); };
 ACT.wr = () => { const c = S.card; keepText(); c.writing = !c.writing; renderCard(); if (c.writing) $('#ta')?.focus(); };
 ACT.rev = () => reveal();
@@ -359,6 +371,7 @@ ACT.sched = () => {
 };
 ACT.schP = b => { S.schPause = b.dataset.v === '1'; for (const x of b.parentNode.children) x.classList.toggle('on', x === b); };
 ACT.schSave = () => {
+  if (!ready()) return;
   const c = S.card, q = qOf(c.key), r = Object.assign({key: c.key, no: q.no, reps: 0}, st.recs[c.key] || {});
   for (const k of ['fixIv', 'ivMul', 'steps']) delete r[k];
   if (S.schPause) r.pause = true; else delete r.pause;
@@ -397,8 +410,8 @@ function memoSave(force) {
   putDoc('note', c.key, {key: c.key, no: q.no, kw: v.kw, memo: v.memo, items, side: v.side, pics: n0.pics || [], at: now()});
   return true;
 }
-ACT.memoSave = () => { memoSave(true); closeSheet(); toast('메모를 저장했어요.'); renderCard(); };
-ACT.memoClose = () => { const saved = memoSave(false); closeSheet(); if (saved) toast('메모를 저장했어요.'); renderCard(); };
+ACT.memoSave = () => { if (!ready()) return; memoSave(true); closeSheet(); toast('메모를 저장했어요.'); renderCard(); };
+ACT.memoClose = () => { if (JSON.stringify(memoVal()) !== JSON.stringify(S.memoOrig) && !ready()) return; const saved = memoSave(false); closeSheet(); if (saved) toast('메모를 저장했어요.'); renderCard(); };
 
 /* ---------- 단축키: Space 정답 보기·다음, 1~4 = 10분·30분·1시간·4시간, 5~7 = 1일·3일·5일, H 힌트, M 메모 ---------- */
 export function cardKey(e) {

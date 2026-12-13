@@ -1,15 +1,18 @@
 /* 설정: 계정, 문항 불러오기, 시험·하루, 화면, AI 채점, 백업·복원, 판. 복습 간격은 카드에서 고른다(2026-12-13). */
 import * as C from './core.js';
-import {st, putApp, importBank, backupObj, summarize, parseBackup, restore, logout} from './store.js';
+import {st, putApp, importBank, backupObj, summarize, parseBackup, restore, logout, allReady, pending} from './store.js';
 import {S, ACT, CHG, esc, app, bar, showTabs, openSheet, closeSheet, ask, toast, pref, $} from './ui.js';
 import {now} from './clock.js';
 
 export const VER = typeof __VER__ !== 'undefined' ? __VER__ : 'v-dev';
 
+/** 설정 저장. 아직 기록을 받는 중이면 저장하지 않고 false. */
 function saveSet(patch) {
+  if (!allReady()) { toast('기록을 아직 받는 중이에요. 잠시 뒤 다시 해 주세요.'); return false; }
   const raw = Object.assign({}, st.settingsRaw || {}, patch, {at: now()});
   S.set = C.normSettings(raw);
   putApp('settings', raw);
+  return true;
 }
 const fr = (label, sub, input) => `<div class="fr"><span>${label}${sub ? '<small>' + sub + '</small>' : ''}</span>${input}</div>`;
 const numIn = (k, v, min, max, step) => `<input type="number" data-chg="set" data-k="${k}" min="${min}" max="${max}" step="${step || 1}" value="${esc(v)}" aria-label="${k}">`;
@@ -46,16 +49,18 @@ export function renderSettings() {
 CHG.set = el => {
   const k = el.dataset.k, v = el.type === 'number' ? Number(el.value) : el.value;
   if (el.type === 'number' && !Number.isFinite(v)) return;
-  if (k === 'examDate') { if (/^\d{4}-\d{2}-\d{2}$/.test(v)) saveSet({examDate: v}); }
-  else saveSet({[k]: v});
-  toast('저장했어요.', 1500);
+  let ok = false;
+  if (k === 'examDate') { if (/^\d{4}-\d{2}-\d{2}$/.test(v)) ok = saveSet({examDate: v}); }
+  else ok = saveSet({[k]: v});
+  if (ok) toast('저장했어요.', 1500);
 };
-CHG.aiKey = el => { saveSet({aiKey: el.value.trim()}); toast(el.value.trim() ? 'API 키를 저장했어요.' : 'API 키를 지웠어요.', 2000); renderSettings(); };
+CHG.aiKey = el => { if (!saveSet({aiKey: el.value.trim()})) return; toast(el.value.trim() ? 'API 키를 저장했어요.' : 'API 키를 지웠어요.', 2000); renderSettings(); };
 ACT.aiShow = () => { const i = $('#aikey'); if (i) i.type = i.type === 'password' ? 'text' : 'password'; };
 ACT.aiDel = () => ask('API 키 지우기', '<p>Gemini API 키를 지울까요? AI 채점 단추가 사라져요.</p>', '지우기', () => { saveSet({aiKey: ''}); renderSettings(); });
 ACT.fsSet = b => { document.documentElement.dataset.fs = b.dataset.v; pref.set('fs', +b.dataset.v); renderSettings(); };
 ACT.theme = b => { const v = b.dataset.v; pref.set('theme', v); if (v === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; renderSettings(); };
-ACT.logout = () => ask('로그아웃', '<p>로그아웃하고 이 기기의 기록 사본을 지울까요? Firebase에 올라간 기록은 남아요. 아직 못 올린 기록이 있으면 먼저 인터넷에 연결해 주세요.</p>', '로그아웃', () => logout(), true);
+ACT.logout = () => { const n = pending();
+  ask('로그아웃', '<p>로그아웃하고 이 기기의 기록 사본을 지울까요? Firebase에 올라간 기록은 남아요.</p>' + (n ? `<p style="color:var(--x);font-weight:700">아직 올리지 못한 기록이 ${n}개 있어요. 지금 로그아웃하면 사라져요. 인터넷에 연결해 다 올라간 뒤에 로그아웃해 주세요.</p>` : ''), '로그아웃', () => logout(), true); };
 
 /* 문항 불러오기 */
 ACT.bankPick = () => { const i = $('#bankf'); i.value = ''; i.click(); };
@@ -65,6 +70,7 @@ CHG.bankf = async el => {
   try {
     const r = await importBank(await f.text(), f.name);
     if (msg) msg.textContent = r.questions + '문항(' + r.chapters + '장)을 저장했어요. 인터넷에 연결되어 있으면 곧 다른 기기에도 들어가요.';
+    r.done.then(ok => { if (!ok) { const m2 = $('#bankmsg'); if (m2) m2.textContent = '문항 파일을 올리지 못했어요. 인터넷 연결을 확인하고 다시 불러와 주세요.'; } });
     toast('문항 ' + r.questions + '개를 불러왔어요.');
   } catch (e) { if (msg) msg.textContent = '불러오지 못했어요: ' + (e?.message || e); }
 };
@@ -79,7 +85,7 @@ ACT.backup = () => {
   openSheet('bk', `<h2>파일이 저장됐나요?</h2><p>${esc(name)}</p><p class="hint2">내려받기 폴더에 저장됐으면 '예'를 눌러 주세요. 마지막 백업 시각을 기록해요.</p>
     <div class="row" style="margin-top:16px"><button class="sec" data-act="sheetClose" style="flex:1">아니요</button><button class="pri" data-act="bkYes" style="flex:1">예</button></div>`);
 };
-ACT.bkYes = () => { saveSet({lastBackupAt: now()}); closeSheet(); toast('백업 시각을 적었어요.'); renderSettings(); };
+ACT.bkYes = () => { if (!saveSet({lastBackupAt: now()})) return; closeSheet(); toast('백업 시각을 적었어요.'); renderSettings(); };
 
 /* 복원 */
 let restJ = null;
@@ -98,4 +104,5 @@ CHG.restf = async el => { const f = el.files?.[0]; if (f) restAsk(await f.text()
 ACT.restPasteOpen = () => openSheet('paste', `<h2>백업 내용 붙여 넣기</h2><textarea id="restta" rows="8" placeholder="백업 파일 내용을 붙여 넣으세요"></textarea>
   <div class="row" style="margin-top:12px"><button class="sec" data-act="sheetClose" style="flex:1">취소</button><button class="pri" data-act="restPaste" style="flex:1">다음</button></div>`);
 ACT.restPaste = () => { const t = $('#restta')?.value || ''; closeSheet(); restAsk(t); };
-ACT.restGo = async () => { const j = restJ; restJ = null; closeSheet(); if (!j) return; const r = await restore(j); toast(r.count + '개 문서를 복원했어요.'); };
+ACT.restGo = async () => { const j = restJ; restJ = null; closeSheet(); if (!j) return; const r = await restore(j); toast(r.count + '개 문서를 복원했어요.');
+  r.done.then(ok => { if (!ok) toast('복원하며 저장하지 못한 문서가 있어요. 인터넷 연결을 확인하고 다시 복원해 주세요.', 6000); }); };

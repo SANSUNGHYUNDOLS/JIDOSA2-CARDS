@@ -39,7 +39,8 @@ export async function gradeAi({key, model, prompt, timeoutMs = 45000}) {
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
       method: 'POST', signal: ctl.signal,
       headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
-      body: JSON.stringify({contents: [{role: 'user', parts: [{text: prompt}]}], generationConfig: {responseMimeType: 'application/json', temperature: 0}})
+      // Gemini 3 이후: temperature는 기본값을 두라고 권함(빼기). 채점은 생각 단계를 낮춰 빠르게(thinkingLevel low). 2.x 모델에는 보내지 않는다.
+      body: JSON.stringify({contents: [{role: 'user', parts: [{text: prompt}]}], generationConfig: Object.assign({responseMimeType: 'application/json'}, +(/^gemini-(\d+)/.exec(model)?.[1] || 0) >= 3 ? {thinkingConfig: {thinkingLevel: 'low'}} : {})})
     });
     if (!res.ok) throw {code: res.status === 429 ? 'rate' : (res.status === 400 || res.status === 401 || res.status === 403) ? 'key' : res.status === 404 ? 'model' : 'http', status: res.status};
     const j = await res.json();
@@ -55,6 +56,6 @@ export async function gradeAi({key, model, prompt, timeoutMs = 45000}) {
 
 export const aiErrText = code => ({
   no_key: 'AI 채점은 설정에 Gemini API 키를 넣으면 켜져요.', offline: 'AI 채점을 지금 쓸 수 없어요(오프라인). 항목을 직접 체크해 주세요.',
-  rate: 'AI 채점을 지금 쓸 수 없어요(요청이 많아요). 잠시 뒤에 다시 눌러 주세요.', key: 'AI 채점을 지금 쓸 수 없어요(키를 확인해 주세요).',
+  rate: 'AI 채점을 지금 쓸 수 없어요(사용 한도). 잠시 뒤에 다시 누르거나, 하루 한도를 다 썼으면 내일 다시 써 주세요.', key: 'AI 채점을 지금 쓸 수 없어요(키를 확인해 주세요).',
   model: 'AI 채점을 지금 쓸 수 없어요(설정의 모델 이름을 확인해 주세요).', timeout: 'AI 채점을 지금 쓸 수 없어요(응답이 늦어요).'
 }[code] || 'AI 채점을 지금 쓸 수 없어요. 항목을 직접 체크해 주세요.');

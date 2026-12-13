@@ -42,12 +42,22 @@ function onData(kind) {
   }
   if (kind === 'ready' || kind === 'app') S.set = C.normSettings(st.settingsRaw);
   netStrip();
-  if (['net', 'pend', 'error'].includes(kind)) { if (kind === 'error' && st.lastErr) console.warn(st.lastErr); return; }
+  if (['net', 'pend', 'error'].includes(kind)) { if (kind === 'error') errToast(); return; }
   if (S.sheet) return;
   if (S.view === 'card' && S.card) return;
   if (S.view === 'pick' && kind !== 'bank' && kind !== 'ready') return; // 고르는 중에는 목록을 흔들지 않는다
   if (S.view === 'settings' && (document.activeElement?.matches('input,textarea,select') || !['bank', 'ready', 'app'].includes(kind))) return;
   if (['today', 'end', 'settings', 'pick', 'card', 'boot', 'login'].includes(S.view) || kind === 'bank' || kind === 'ready') render();
+}
+/* 저장·받기 실패는 화면에 알린다(같은 글은 15초에 한 번). */
+let lastErrMsg = '', lastErrAt = 0;
+function errToast() {
+  const e = st.lastErr || ''; if (!e) return;
+  console.warn(e);
+  const msg = /permission-denied/.test(e) ? '저장이 거절됐어요(' + e + '). 다른 기기에서 더 나중에 고친 기록이 있으면 그쪽이 남아요.'
+    : '기록을 저장하거나 받지 못했어요(' + e + '). 인터넷 연결을 확인해 주세요.';
+  if (msg === lastErrMsg && Date.now() - lastErrAt < 15000) return;
+  lastErrMsg = msg; lastErrAt = Date.now(); toast(msg, 6000);
 }
 function restoreSess() {
   const o = sess.get('s', null);

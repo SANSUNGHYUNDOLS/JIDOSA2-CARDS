@@ -31,7 +31,7 @@ export function start() {
   auth = initializeAuth(app, {persistence: [indexedDBLocalPersistence, browserLocalPersistence]});
   db = initializeFirestore(app, {localCache: persistentLocalCache({tabManager: persistentMultipleTabManager()}), ignoreUndefinedProperties: true});
   if (EMU) { connectAuthEmulator(auth, 'http://127.0.0.1:9099', {disableWarnings: true}); connectFirestoreEmulator(db, '127.0.0.1', 8080); }
-  addEventListener('online', () => { st.online = true; emit('net'); });
+  addEventListener('online', () => { st.online = true; emit('net'); if ((st.bankState === 'offline' || st.bankState === 'error') && st.bankMeta) loadBank(st.bankMeta); });
   addEventListener('offline', () => { st.online = false; emit('net'); });
   onAuthStateChanged(auth, u => {
     for (const f of unsub) f(); unsub = [];
@@ -144,6 +144,17 @@ export function putDoc(col, key, o) {
   m[key] = o;
   return setDoc(doc(...P(col, b64u(key))), toDb(col, o)).then(() => true, fail(col));
 }
+/** 여러 문서를 400개씩 묶어 한 번에 쓴다(밀린 복습 나누기처럼 한꺼번에 바꿀 때). list: [[key, o], ...] */
+export function putDocs(col, list) {
+  if (!st.uid || !allReady()) return Promise.resolve(false);
+  const m = col === 'rec' ? st.recs : col === 'note' ? st.notes : st.ans, waits = [];
+  for (let i = 0; i < list.length; i += 400) {
+    const b = writeBatch(db);
+    for (const [key, o] of list.slice(i, i + 400)) { m[key] = o; b.set(doc(...P(col, b64u(key))), toDb(col, o)); }
+    waits.push(b.commit().then(() => true, e => { fail(col)(e); return false; }));
+  }
+  return Promise.all(waits).then(a => a.every(Boolean));
+}
 export function delDoc(col, key) {
   if (!st.uid || !allReady()) return Promise.resolve(false);
   const m = col === 'rec' ? st.recs : col === 'note' ? st.notes : st.ans;
@@ -184,7 +195,7 @@ export async function importBank(text, name) {
     batch.set(doc(...P('bank', 'ch' + String(i + 1).padStart(2, '0'))), d);
   });
   batch.set(doc(...P('bank', 'meta')), {ver, at, chapters: j.chapters.length, questions: n, name: String(name || '').slice(0, 120)});
-  const p = batch.commit().catch(fail('bank'));
+  const p = batch.commit().then(() => true, e => { fail('bank')(e); return false; }); // 오프라인이면 연결된 뒤에 끝난다
   return {ver, chapters: j.chapters.length, questions: n, done: p};
 }
 
@@ -209,17 +220,21 @@ export function parseBackup(text) {
   if (j?.kind !== 'jidosa2-cards-backup' || typeof j.rec !== 'object') throw new Error('이 앱의 백업 파일이 아니에요.');
   return j;
 }
-/** 백업 내용으로 같은 문서를 덮어쓴다. 시각(at)은 지금으로 올려 저장한다(늦은 쪽이 남는 규칙 때문). */
+/**
+ * 백업 내용으로 같은 문서를 덮어쓴다. 문서 id는 key에서 다시 만든다.
+ * 시각(at)은 지금으로 올리되, 이 기기에 있는 같은 문서가 더 늦으면 그보다 1 늦게 쓴다(늦은 쪽이 남는 규칙에 막히지 않게).
+ */
 export async function restore(j) {
-  const t = now(), ops = [];
-  for (const col of ['rec', 'note', 'ans']) for (const [id, o] of Object.entries(j[col] || {})) if (o?.key) ops.push([doc(...P(col, id)), Object.assign({}, o, {at: t})]);
-  if (j.app?.settings) ops.push([doc(...P('app', 'settings')), Object.assign({}, j.app.settings, {aiKey: st.settingsRaw?.aiKey || '', at: t})]);
-  if (j.app?.drill) ops.push([doc(...P('app', 'drill')), Object.assign({}, j.app.drill, {at: t})]);
+  const t = now(), ops = [], loc = {rec: st.recs, note: st.notes, ans: st.ans};
+  const atOf = old => Math.max(t, (old?.at || 0) + 1);
+  for (const col of ['rec', 'note', 'ans']) for (const o of Object.values(j[col] || {})) if (o?.key) ops.push([doc(...P(col, b64u(String(o.key)))), Object.assign({}, o, {at: atOf(loc[col][o.key])})]);
+  if (j.app?.settings) ops.push([doc(...P('app', 'settings')), Object.assign({}, j.app.settings, {aiKey: st.settingsRaw?.aiKey || '', at: atOf(st.settingsRaw)})]);
+  if (j.app?.drill) ops.push([doc(...P('app', 'drill')), Object.assign({}, j.app.drill, {at: atOf(st.drill)})]);
   const waits = [];
   for (let i = 0; i < ops.length; i += 400) {
     const b = writeBatch(db);
     for (const [ref, o] of ops.slice(i, i + 400)) b.set(ref, o);
-    waits.push(b.commit().catch(fail('restore')));
+    waits.push(b.commit().then(() => true, e => { fail('restore')(e); return false; }));
   }
-  return {count: ops.length, done: Promise.all(waits)};
+  return {count: ops.length, done: Promise.all(waits).then(a => a.every(Boolean))};
 }

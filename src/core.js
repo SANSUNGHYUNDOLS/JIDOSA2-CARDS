@@ -55,7 +55,8 @@ export const fpOf = q => q._fp || (q._fp = fnv1a(answerText(q)));
 export function flatten(bank) {
   const qs = [];
   (bank.chapters || []).forEach((c, i) => {
-    for (const q of c.questions || []) qs.push(Object.assign({}, q, {key: keyOf(q.no), ch: {n: i + 1, title: c.title, part: c.part, gong: c.gong}}));
+    // basic.json의 key(핵심어 힌트)는 kword로 옮기고, key는 기록을 잇는 번호(맨 앞 등급을 뺀 번호)로 쓴다.
+    for (const q of c.questions || []) qs.push(Object.assign({}, q, {kword: q.key || '', key: keyOf(q.no), ch: {n: i + 1, title: c.title, part: c.part, gong: c.gong}}));
   });
   return qs;
 }
@@ -89,7 +90,8 @@ export function subModel(q, si, mode) {
     rel = s.n ? A.concat(X) : A;
     req = s.n ? Math.min(s.n, rel.length) : rel.length;
   }
-  return {label: s.label, q: subQ(q, si, mode), groups, rel, req, n: s.n};
+  // n: 정답 항목보다 적게 써도 될 때 그 수('N가지만 쓰면 됨'), 아니면 0
+  return {label: s.label, q: subQ(q, si, mode), groups, rel, req, n: req < rel.length ? req : 0};
 }
 /* ---------- 체크(선택) ---------- */
 export const hitsOf = (checks, m) => m.rel.filter(it => checks[it.id]).length;
@@ -251,12 +253,17 @@ export function drillAfter(drill, key, now) {
 export const drillNextKey = d => d.keys.find(k => !(d.done || []).includes(k)) || null;
 
 /** 밀린 복습 나누기: due가 오늘보다 이른 날 단위 문항을 N일에 고르게 나눈다. 돌려주는 것: [{key, due, dueAt}] */
+/** 밀린 복습을 나눌 날 수: 1~30일, 오늘부터 시험일 전날까지만. */
+export function spreadDays(set, now, nDays) {
+  const left = diffDays(dayOf(now, set.dayStart), set.examDate);
+  return Math.max(1, Math.min(30, Math.round(nDays) || 3, left));
+}
 export function spreadOverdue(qs, recs, set, now, nDays) {
-  const ds = set.dayStart, today = dayOf(now, ds), N = Math.max(1, Math.min(30, Math.round(nDays) || 3));
+  const ds = set.dayStart, today = dayOf(now, ds), N = spreadDays(set, now, nDays);
   const L = qs.filter(q => { const r = recs[q.key]; return !isNewRec(r) && !r.pause && stepOf(r) < 0 && r.due && r.due < today; })
     .sort((a, b) => (recs[a.key].due < recs[b.key].due ? -1 : recs[a.key].due > recs[b.key].due ? 1 : (a.order ?? 0) - (b.order ?? 0)));
-  const per = Math.ceil(L.length / N), out = [];
-  L.forEach((q, i) => { const due = addDays(today, Math.floor(i / per)); out.push({key: q.key, due, dueAt: dayStartMs(due, ds)}); });
+  const out = []; // 고르게: i번째는 floor(i × N / 개수)일 뒤
+  L.forEach((q, i) => { const due = addDays(today, Math.floor(i * N / L.length)); out.push({key: q.key, due, dueAt: dayStartMs(due, ds)}); });
   return out;
 }
 
@@ -308,7 +315,8 @@ export function marksFromSegs(text, segs, keep) {
 }
 /** 낱말 하나 손으로 바꾸기: 없음(또는 o) → x → q → 없음. */
 export const cycleMark = st => st === 'x' ? 'q' : st === 'q' ? '' : 'x';
-export const markAt = (marks, s) => (marks || []).find(m => m[0] === s)?.[2] || '';
+const MARKS = new Set(['o', 'x', 'q']); // 복원한 백업에 다른 값이 있어도 화면 class에는 이 셋만 쓴다
+export const markAt = (marks, s) => { const m = (marks || []).find(x => x[0] === s)?.[2]; return MARKS.has(m) ? m : ''; };
 export function setMark(marks, s, e, st) {
   const out = (marks || []).filter(m => m[0] !== s);
   if (st) out.push([s, e, st]);
@@ -321,7 +329,8 @@ export function addAnswers(doc0, entries, key, no) {
   for (let i = list.length - 1; i >= 0; i--) { const si = list[i].si; bySi[si] = (bySi[si] || 0) + 1; if (bySi[si] > 10) list.splice(i, 1); }
   const size = l => new TextEncoder().encode(JSON.stringify({key, no, list: l})).length;
   while (list.length > 1 && size(list) > 200000) list.shift();
-  return {key, no, list};
+  // at: 늦은 쪽만 남기는 규칙이 답안 문서에도 걸리게 한다(가장 늦은 답안 시각)
+  return {key, no, list, at: Math.max(doc0?.at || 0, ...entries.map(e => e.at || 0))};
 }
 /** 물음마다 가장 최근 답안. */
 export function lastAnswers(doc) {

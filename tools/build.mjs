@@ -3,8 +3,9 @@
 import * as esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); // 윈도우 경로도 맞게
 const src = path.join(root, 'src'), out = path.join(root, 'docs');
 const kst = new Date(Date.now() + 9 * 3600e3), p = n => String(n).padStart(2, '0');
 const VER = process.env.VER || 'v' + kst.getUTCFullYear() + p(kst.getUTCMonth() + 1) + p(kst.getUTCDate()) + p(kst.getUTCHours()) + p(kst.getUTCMinutes());

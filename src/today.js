@@ -1,6 +1,6 @@
 /* 오늘 화면: 남은 날, 오늘 할 것, 반복 묶음, 밀린 복습 나누기, 백업 알림, 회독 현황, 약한 장. */
 import * as C from './core.js';
-import {st, putDoc, delApp, allReady} from './store.js';
+import {st, putDocs, delApp, allReady} from './store.js';
 import {S, ACT, esc, roman, app, bar, showTabs, openSheet, closeSheet, ask, toast, qsReady, $} from './ui.js';
 import {now} from './clock.js';
 import {startToday, startDrill} from './card.js';
@@ -43,7 +43,7 @@ function drillBox(t, n) {
 }
 function noticeBox(t, td, n) {
   const out = [];
-  if (t.finalOn) out.push(`<div class="box warn"><p><b>막판 회독 중</b> · 시험 30일 전부터 모든 문항을 한 번 더 돌아요. 오늘 ${t.finalN}문항을 복습에 더했어요.</p></div>`);
+  if (t.finalOn) out.push(`<div class="box warn"><p><b>막판 회독 중</b> · 시험 30일 전부터 모든 문항을 한 번 더 돌아요. ${t.finalN ? '오늘 막판 회독 몫이 ' + t.finalN + '문항 남았어요.' : '오늘 막판 회독 몫은 다 봤어요.'}</p></div>`);
   const over = st.qs.filter(q => { const r = st.recs[q.key]; return !C.isNewRec(r) && !r.pause && C.stepOf(r) < 0 && r.due && r.due < td; }).length;
   if (over) out.push(`<div class="box"><p>밀린 복습 ${over}개가 있어요.</p><button class="sec sm" data-act="spread">며칠에 나누기</button></div>`);
   const studied = Object.values(st.recs).some(r => r.reps), lb = S.set.lastBackupAt;
@@ -70,11 +70,12 @@ ACT.drillDel = () => ask('반복 묶음 지우기', '<p>오늘 반복 묶음을 
 ACT.spread = () => openSheet('spread', `<h2>밀린 복습 나누기</h2><p class="hint2">오늘보다 이른 날짜의 복습을 정한 날 수에 고르게 나눠요(오늘부터).</p>
   <label for="spn">며칠에 나눌까요</label><input type="number" id="spn" min="1" max="30" value="3">
   <div class="row" style="margin-top:16px"><button class="sec" data-act="sheetClose" style="flex:1">취소</button><button class="pri" data-act="spreadGo" style="flex:1">나누기</button></div>`);
-ACT.spreadGo = async () => {
-  const N = Number($('#spn').value) || 3; closeSheet();
-  const L = C.spreadOverdue(st.qs, st.recs, S.set, now(), N);
-  let k = 0;
-  for (const x of L) { const r = Object.assign({}, st.recs[x.key], {due: x.due, dueAt: x.dueAt, at: now()}); await Promise.race([putDoc('rec', x.key, r), new Promise(ok => setTimeout(ok, 50))]); k++; }
-  toast(k + '개를 ' + Math.max(1, Math.min(30, Math.round(N))) + '일에 나눠 옮겼어요.');
+ACT.spreadGo = () => {
+  const n = Number($('#spn').value) || 3; closeSheet();
+  if (!allReady()) { toast('기록을 아직 받는 중이에요. 잠시 뒤 다시 해 주세요.'); return; }
+  const t = now(), N = C.spreadDays(S.set, t, n), L = C.spreadOverdue(st.qs, st.recs, S.set, t, n);
+  if (!L.length) { toast('밀린 복습이 없어요.'); return; }
+  putDocs('rec', L.map(x => [x.key, Object.assign({}, st.recs[x.key], {due: x.due, dueAt: x.dueAt, at: t})])); // 한 번에 묶어 쓴다
+  toast(L.length + '개를 ' + N + '일에 나눠 옮겼어요' + (N < Math.round(n) ? '(시험일 전날까지만).' : '.'));
 };
 ACT.pickCh = b => { S.pick.preset = ''; S.pick.f = {ch: [+b.dataset.ch], grade: [], core: [], qtype: [], kind: [], gong: '', star: false, latest: false}; S.pick.text = ''; S.pick.off = {}; location.hash = '#pick'; };

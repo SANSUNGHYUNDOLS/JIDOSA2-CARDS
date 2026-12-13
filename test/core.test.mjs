@@ -128,7 +128,8 @@ test('밀린 복습 나누기', () => {
   qs.forEach((q, i) => { recs[q.key] = {reps: 2, step: -1, iv: 3, due: '2026-12-0' + (i + 1)}; });
   const out = C.spreadOverdue(qs, recs, s, now, 3);
   assert.equal(out.length, 7);
-  assert.deepEqual(out.map(x => x.due), ['2026-12-13', '2026-12-13', '2026-12-13', '2026-12-14', '2026-12-14', '2026-12-14', '2026-12-15']);
+  // 고르게 나눔: 7개를 3일에 3·2·2개
+  assert.deepEqual(out.map(x => x.due), ['2026-12-13', '2026-12-13', '2026-12-13', '2026-12-14', '2026-12-14', '2026-12-15', '2026-12-15']);
 });
 
 test('타이핑 답안 자동 표시·AI segs·손 고치기', () => {
@@ -151,4 +152,31 @@ test('내 답안 문서: 물음마다 10개, 20만 바이트', () => {
   doc = C.addAnswers(doc, [{si: 1, at: 99, text: 'zz', marks: [[0, 2, 'x']]}], 'k', 'S-k'); assert.equal(C.hasWrong(doc), true);
   const big = C.addAnswers(null, Array.from({length: 30}, (_, i) => ({si: i, at: i, text: '가'.repeat(9000), marks: []})), 'k', 'S-k');
   assert.ok(new TextEncoder().encode(JSON.stringify(big)).length <= 200000);
+});
+
+test('제미나이 검수 반영: 핵심어 칸·고를 수·표시 값·답안 시각·밀린 복습 나누기', () => {
+  // basic.json의 key(핵심어)는 kword로, key는 기록 번호
+  assert.equal(qA.key, '공통-규-38-01');
+  assert.ok(qA.kword.startsWith('타워크레인'));
+  assert.ok(QS.every(q => q.kword !== q.key));
+  // 'N가지만 쓰면 됨'은 항목보다 적게 써도 될 때만
+  const q4 = {no: 'X-a-b-1-01', subs: [{q: '물음', answer: [{t: 'a'}, {t: 'b'}, {t: 'c'}, {t: 'd'}], n: 5}]};
+  let m = C.subModel(q4, 0, null); assert.equal(m.req, 4); assert.equal(m.n, 0);
+  const q3 = {no: 'X-a-b-1-02', subs: [{q: '물음', answer: [{t: 'a'}, {t: 'b'}, {t: 'c'}], extra: [{t: 'e'}], n: 3}]};
+  m = C.subModel(q3, 0, null); assert.equal(m.req, 3); assert.equal(m.n, 3);
+  // 낱말 표시 값은 o·x·q만
+  assert.equal(C.markAt([[0, 2, '"><b>']], 0), ''); assert.equal(C.markAt([[0, 2, 'x']], 0), 'x');
+  // 답안 문서에도 at(가장 늦은 답안 시각)
+  assert.equal(C.addAnswers({list: [], at: 5}, [{si: 0, text: 't', at: 100}], 'k', 'S-k').at, 100);
+  // 밀린 복습: 9개를 4일에 고르게, 시험일 전날을 넘지 않게
+  const now = T('2026-12-13T09:00'), L9 = QS.slice(0, 9), recs = {};
+  for (const q of L9) recs[q.key] = {key: q.key, reps: 1, step: -1, iv: 3, due: '2026-12-01', dueAt: T('2026-12-01T04:00')};
+  const days = L => new Set(L.map(x => x.due));
+  let out = C.spreadOverdue(L9, recs, set0(), now, 4);
+  assert.equal(out.length, 9); assert.deepEqual([...days(out)].sort(), ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16']);
+  const sx = set0({examDate: '2026-12-16'});
+  assert.equal(C.spreadDays(sx, now, 10), 3);
+  out = C.spreadOverdue(L9, recs, sx, now, 10);
+  assert.ok(out.every(x => x.due <= '2026-12-15')); assert.equal(days(out).size, 3);
+  assert.equal(C.spreadDays(set0({examDate: '2026-12-01'}), now, 5), 1);
 });
