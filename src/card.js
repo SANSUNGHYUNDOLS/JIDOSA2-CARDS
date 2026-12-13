@@ -1,12 +1,18 @@
-/* 카드 화면: 풀기, 항목 체크, 판정, 날짜 바꾸기, 문항 일정, 내 메모, 타이핑 답안 색 표시, AI 채점. */
+/* 카드 화면: 풀기, 항목 체크(선택), 다시 볼 시간 고르기, 다른 간격, 문항 일정(잠시 쉬기), 내 메모, 타이핑 답안 색 표시, AI 채점. */
 import * as C from './core.js';
 import {st, putDoc, putApp, delApp, allReady} from './store.js';
-import {S, ACT, CHG, $, esc, roman, VTXT, hl, openSheet, closeSheet, toast, showTabs, app, bar, sess, pref, typeName} from './ui.js';
+import {S, ACT, CHG, $, esc, roman, hl, openSheet, closeSheet, toast, showTabs, app, bar, sess, pref, typeName} from './ui.js';
 import {now} from './clock.js';
 import {buildPrompt, gradeAi, aiErrText} from './ai.js';
 
 const today = () => C.dayOf(now(), S.set.dayStart);
 const qOf = key => st.qmap[key];
+/** 정답 아래 시간 단추(키보드 1~7). 2026-12-13 사용자 결정: ○△× 판정 대신 다시 볼 시간을 고르는 것이 곧 평가. */
+const PICKS = [{min: 10}, {min: 30}, {min: 60}, {min: 240}, {day: 1}, {day: 3}, {day: 5}];
+const pmin = p => p.min || p.day * 1440;
+const md = s => (s || '').slice(5).replace('-', '.');
+/** 오늘 반복 묶음을 도는 중이면 그 묶음(d)과 마지막이 아닌 회차인지(inner). */
+function drillNow() { const d = S.sess?.kind === 'drill' ? C.drillOf(st.drill, today()) : null; return {d, inner: !!d && d.round < d.rounds}; }
 export const saveSess = () => sess.set('s', S.sess ? {sess: S.sess, card: S.card ? Object.assign({}, S.card, {aiBusy: false}) : null} : null);
 
 /* ---------- 묶음 시작 ---------- */
@@ -37,7 +43,7 @@ function openCard(key) {
   const q = qOf(key), rec = st.recs[key];
   const mode = C.isCommon(q) ? (rec?.mode === '규칙형' ? '지침형' : rec?.mode === '지침형' ? '규칙형' : '규칙형') : null;
   S.card = {key, mode, si: 0, revealed: false, hint: 0, hintUsed: false, writing: S.solve === 'type', texts: {}, marks: {}, keep: {}, segsOk: {},
-    checks: {}, ai: {}, aiMsg: '', aiWrong: [], aiBusy: false, aiUsed: false, peek: {}, subDone: [], openedAt: now()};
+    checks: {}, ck: {}, ai: {}, aiMsg: '', aiWrong: [], aiBusy: false, aiUsed: false, peek: {}, subDone: [], openedAt: now()};
   saveSess();
   if (location.hash !== '#card') location.hash = '#card'; else renderCard();
   window.scrollTo(0, 0);
@@ -52,9 +58,8 @@ function metaChips(q, rec) {
   c.push(`<span class="chip">${typeName(q)} ${esc(q.points)}점</span>`);
   if (rec?.fp && rec.fp !== C.fpOf(q)) c.push('<span class="chip rev" title="정답 항목이 바뀌었어요. 내 메모를 다시 보세요">개정됨</span>');
   if (C.isNewRec(rec)) c.push('<span class="chip st">새 문항</span>');
-  else if (C.stepOf(rec) >= 0) c.push(`<span class="chip st">오늘 반복 ${C.stepOf(rec) + 1}/${C.stepsOf(q, rec, S.set).length}단계</span>`);
+  else if (C.stepOf(rec) >= 0) c.push('<span class="chip st">오늘 다시</span>');
   if (rec?.pause) c.push('<span class="chip">쉬는 중</span>');
-  if (rec?.fixIv > 0) c.push(`<span class="chip">${esc(rec.fixIv)}일마다</span>`);
   return c.join('');
 }
 function passageHtml(c, q) {
@@ -66,7 +71,7 @@ function passageHtml(c, q) {
   }) + '</p>').join('') + '</div>';
 }
 function stepHtml(c, q, m) {
-  const done = c.subDone.map((d, i) => `<span class="sd ${d.got >= d.req ? 'o' : d.got * 2 >= d.req ? 't' : 'x'}">${esc(q.subs[i].label || '물음' + (i + 1))} ${d.got}/${d.req}</span>`).join('');
+  const done = c.subDone.map((d, i) => d.ck ? `<span class="sd ${d.got >= d.req ? 'o' : d.got * 2 >= d.req ? 't' : 'x'}">${esc(q.subs[i].label || '물음' + (i + 1))} ${d.got}/${d.req}</span>` : `<span class="sd">${esc(q.subs[i].label || '물음' + (i + 1))}</span>`).join('');
   return `<div class="step">${done ? '<div class="sds">' + done + '</div>' : ''}<p class="sl">${esc(m.label || '물음 ' + (c.si + 1))}<small>${c.si + 1} / ${q.subs.length}</small></p><p class="sq">${esc(m.q)}</p></div>`;
 }
 function hintHtml(c, q, m) {
@@ -105,7 +110,7 @@ function pastHtml(c) {
   const last = C.lastAnswers(st.ans[c.key])[c.si];
   if (!last || last.at >= c.openedAt) return '';
   const d = last.d ? last.d.slice(5).replace('-', '.') : '';
-  return `<details class="past"${(last.marks || []).some(m => m[2] === 'x') ? ' open' : ''}><summary>지난 내 답안 ${esc(d)} ${last.v ? VTXT[last.v] : ''}</summary><div class="mytx">${wordsHtml(last.text, last.marks, false)}</div></details>`;
+  return `<details class="past"${(last.marks || []).some(m => m[2] === 'x') ? ' open' : ''}><summary>지난 내 답안 ${esc(d)} ${esc(C.pickLabel(C.pOf(last)))}</summary><div class="mytx">${wordsHtml(last.text, last.marks, false)}</div></details>`;
 }
 function itemHtml(c, it, inert, note) {
   const a = c.ai[it.id];
@@ -120,7 +125,7 @@ function ansHtml(c, q, m, note) {
   let h = `<section class="ans" id="ans"><div class="ah"><b>정답</b><span id="cnt">${ansHead(c, m)}</span></div>`;
   if (q.formula && c.mode) { const f = q.formula.find(x => x[0] === c.mode); if (f) h += `<p class="fm">${esc(c.mode)} 답안 = ${esc(f[1])}</p>`; }
   if (c.aiUsed && (c.aiMsg || c.aiWrong.length)) h += `<div class="aib">${c.aiMsg ? '<p><b>AI 총평</b> ' + esc(c.aiMsg) + '</p>' : ''}${c.aiWrong.length ? '<p><b>틀렸거나 정답에 없는 내용</b></p><ul>' + c.aiWrong.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : ''}</div>`;
-  h += '<p class="tap">기억한 항목을 눌러 표시하세요.</p>';
+  h += '<p class="tap">기억한 항목을 누르면 놓친 항목이 쌓여요. 안 눌러도 돼요.</p>';
   for (const g of m.groups) {
     if (!g.items.length && !g.none) continue;
     const list = g.items.map(it => itemHtml(c, it, g.dim, note)).join('') + (g.none ? '<p class="none">' + esc(g.none) + '</p>' : '');
@@ -187,16 +192,14 @@ export function renderBar() {
       ${S.solve === 'recall' ? `<button data-act="wr" class="sec${c.writing ? ' act' : ''}">쓰기</button>` : ''}<button data-act="rev" class="pri wide">정답 보기</button></div></div>`;
   } else if (!last) {
     const m = C.subModel(q, c.si, c.mode);
-    b.innerHTML = `<div class="wrap wide2"><div class="bb"><span class="cntl" id="bcnt">기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}</span><button data-act="nx" class="pri wide">다음 물음</button></div></div>`;
+    b.innerHTML = `<div class="wrap wide2"><div class="bb">${c.ck?.[c.si] ? `<span class="cntl" id="bcnt">기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}</span>` : ''}<button data-act="nx" class="pri wide">다음 물음</button></div></div>`;
   } else {
-    const t = C.tally(q, c.mode, c.checks, c.hintUsed), rec = st.recs[c.key], ctx = vctx(q, c, t);
-    b.innerHTML = `<div class="wrap wide2"><div><p class="sug"><span id="bcnt">기억함 ${t.got}/${t.need}${c.hintUsed ? ' · 힌트 씀' : ''} · 추천 ${VTXT[t.v]}</span><button class="lnk" data-act="dateSheet">날짜 바꾸기</button></p>
-      <div class="vb">${['o', 't', 'x'].map(v => { const l = C.nextLabel(rec, v, ctx); return `<button class="vbtn ${v}${v === t.v ? ' rec' : ''}" data-act="grade" data-v="${v}" aria-label="${VTXT[v]} ${l}"><b>${VTXT[v]}</b><small>${esc(l)}</small></button>`; }).join('')}</div></div></div>`;
+    const ck = C.checkTally(q, c.mode, c.checks, c.ck), {d, inner} = drillNow();
+    const head = `<p class="sug"><span id="bcnt">${ck ? '기억함 ' + ck.got + '/' + ck.need : inner ? '반복 묶음 ' + d.round + '/' + d.rounds + '회차' : '언제 다시 볼까요?'}${c.hintUsed ? ' · 힌트 씀' : ''}</span></p>`;
+    b.innerHTML = inner
+      ? `<div class="wrap wide2"><div>${head}<div class="bb"><button data-act="drillNext" class="pri wide">다음 · 시간은 ${d.rounds}회차에서 골라요</button></div></div></div>`
+      : `<div class="wrap wide2"><div>${head}<div class="tb" role="group" aria-label="다시 볼 때">${PICKS.map((p, i) => { const l = C.pickLabel(pmin(p)); return `<button class="tbtn b-${C.bucketOf(pmin(p))}${p.day ? ' day' : ''}" data-act="pick" data-i="${i}" aria-label="${l} 뒤에 다시 보기(키 ${i + 1})">${l}</button>`; }).join('')}<button class="tbtn tmore" data-act="moreSheet">더보기</button></div></div></div>`;
   }
-}
-function vctx(q, c, t) {
-  const dr = S.sess?.kind === 'drill' ? C.drillOf(st.drill, today()) : null;
-  return {q, now: now(), set: S.set, t: {got: t.got, need: t.need, hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || ''}, missed: C.missedItems(q, c.mode, c.checks), drill: dr ? dr.round : null};
 }
 function renderNoCard() {
   S.view = 'card'; showTabs('card'); bar().hidden = true;
@@ -208,9 +211,9 @@ function renderNoCard() {
 let endTimer = 0;
 export function renderEnd() {
   S.view = 'end'; showTabs('card'); bar().hidden = true; clearInterval(endTimer);
-  const s = S.sess || {done: [], kind: 'today'}, n = {o: 0, t: 0, x: 0};
-  for (const d of s.done) n[d.v]++;
-  let head = '오늘 공부 끝', sub = '다음 복습은 판정에 맞춰 정해졌어요', cont = '';
+  const s = S.sess || {done: [], kind: 'today'}, n = {now: 0, tmr: 0, later: 0};
+  for (const d of s.done) { const k = C.bucketOf(C.pOf(d)); if (k) n[k]++; }
+  let head = '오늘 공부 끝', sub = '고른 시간에 맞춰 다시 나와요', cont = '';
   if (s.kind === 'today' && st.qs) {
     const t = C.buildToday(st.qs, st.recs, S.set, now(), st.drill);
     if (t.nextAt) { const mn = Math.max(1, Math.ceil((t.nextAt - now()) / 60000)); head = '다음 문항까지 ' + mn + '분'; sub = C.hm(t.nextAt) + '에 다시 볼 문항이 있어요. 앱을 열어 두거나 그때 다시 여세요.'; }
@@ -222,9 +225,9 @@ export function renderEnd() {
     sub = d ? '이번 회차를 마쳤어요.' : '정한 횟수를 모두 돌았어요.';
   } else if (s.kind === 'pick' || s.kind === 'one') { head = '고른 문항을 다 풀었어요'; }
   app().innerHTML = `<section class="hero band"><div class="wrap"><p class="sub">${esc(s.done.length)}번 풀었어요</p><div class="dd"><b id="endh">${esc(head)}</b><small>${esc(sub)}</small></div>
-    <div class="today endl"><div><b class="o">${n.o}</b><span>○ 다 맞힘</span></div><div><b class="t">${n.t}</b><span>△ 일부</span></div><div><b class="x">${n.x}</b><span>× 못 씀</span></div></div>
+    <div class="today endl">${['now', 'tmr', 'later'].map(k => `<div><b class="b-${k}">${n[k]}</b><span>${C.BUCKET[k]}</span></div>`).join('')}</div>
     ${cont}<button class="go" data-act="go" data-to="today" style="margin-top:8px${cont ? ';background:rgba(255,255,255,.15);color:#fff' : ''}">오늘 화면으로</button></div></section>
-    <main class="wrap"><ul class="list">${s.done.slice().reverse().map(d => `<li><span class="ty">${VTXT[d.v]}</span><button class="tt" data-act="one" data-key="${esc(d.key)}"><b>${esc(d.topic)}</b><small>${esc(d.no)}</small></button><span></span></li>`).join('')}</ul></main>`;
+    <main class="wrap"><ul class="list">${s.done.slice().reverse().map(d => `<li><span class="ty b-${C.bucketOf(C.pOf(d))}">${esc(C.pickLabel(C.pOf(d)) || '묶음')}</span><button class="tt" data-act="one" data-key="${esc(d.key)}"><b>${esc(d.topic)}</b><small>${esc(d.no)}</small></button><span></span></li>`).join('')}</ul></main>`;
 }
 ACT.contToday = () => { if (!S.sess || S.sess.kind !== 'today') S.sess = {kind: 'today', done: [], at: now()}; nextCard(); };
 
@@ -233,20 +236,21 @@ const keepText = () => { const ta = $('#ta'); if (ta && S.card) S.card.texts[S.c
 CHG.ta = el => { if (!S.card) return; S.card.texts[S.card.si] = el.value; sess.set('draft:' + S.card.key + ':' + S.card.si, el.value); saveSess(); };
 ACT.item = btn => {
   const c = S.card, id = btn.dataset.id, q = qOf(c.key);
-  c.checks[id] = !c.checks[id];
+  c.checks[id] = !c.checks[id]; (c.ck ||= {})[c.si] = true;
   btn.classList.toggle('on', c.checks[id]); btn.setAttribute('aria-pressed', c.checks[id]);
   const m = C.subModel(q, c.si, c.mode), cnt = $('#cnt'); if (cnt) cnt.textContent = ansHead(c, m);
   renderBar(); saveSess();
 };
 ACT.peek = b => { if (S.card.revealed) return; keepText(); S.card.peek[b.dataset.bl] = true; renderCard(); };
-ACT.mode = b => { const c = S.card; keepText(); c.mode = b.dataset.mode; c.checks = {}; c.ai = {}; c.marks = {}; c.keep = {}; c.segsOk = {}; renderCard(); };
+ACT.mode = b => { const c = S.card; keepText(); c.mode = b.dataset.mode; c.checks = {}; c.ck = {}; c.ai = {}; c.marks = {}; c.keep = {}; c.segsOk = {}; renderCard(); };
 ACT.solve = b => { keepText(); S.solve = b.dataset.v; pref.set('solve', S.solve); if (S.card) { S.card.writing = S.solve === 'type'; renderCard(); if (S.card.writing && !S.card.revealed) $('#ta')?.focus(); } else ACT._rerender?.(); };
 ACT.hint = () => { const c = S.card; keepText(); c.hint = Math.min(3, c.hint + 1); c.hintUsed = true; renderCard(); };
 ACT.wr = () => { const c = S.card; keepText(); c.writing = !c.writing; renderCard(); if (c.writing) $('#ta')?.focus(); };
 ACT.rev = () => reveal();
 ACT.nx = () => nextSub();
 ACT.fs = () => { const v = (Number(document.documentElement.dataset.fs || 0) + 1) % 3; document.documentElement.dataset.fs = v; pref.set('fs', v); };
-ACT.grade = b => grade(b.dataset.v, null);
+ACT.pick = b => choose(PICKS[+b.dataset.i]);
+ACT.drillNext = () => choose(null);
 ACT.one = b => openOne(b.dataset.key);
 ACT.mk = b => {
   const c = S.card, s = +b.dataset.s, e = +b.dataset.e;
@@ -269,26 +273,28 @@ export function reveal() {
 }
 export function nextSub() {
   const c = S.card, q = qOf(c.key), m = C.subModel(q, c.si, c.mode);
-  c.subDone[c.si] = {got: Math.min(C.hitsOf(c.checks, m), m.req), req: m.req};
+  c.subDone[c.si] = {got: Math.min(C.hitsOf(c.checks, m), m.req), req: m.req, ck: !!c.ck?.[c.si]};
   c.si++; c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = [];
   c.writing = S.solve === 'type' || c.writing;
   renderCard(); window.scrollTo(0, 0);
   if (c.writing) $('#ta')?.focus();
 }
-export function grade(v, manual) {
+/** 다시 볼 시간(pick)을 기록하고 다음 카드로. 반복 묶음의 마지막이 아닌 회차는 pick 없이 기록만 한다. */
+export function choose(pick) {
   const c = S.card, q = qOf(c.key), key = c.key;
   if (!c.revealed || c.si !== q.subs.length - 1) return;
   if (!allReady()) { toast('기록을 아직 받는 중이에요. 잠시 뒤 다시 눌러 주세요.'); return; }
-  const t = C.tally(q, c.mode, c.checks, c.hintUsed), n = now(), ctx = vctx(q, c, t);
-  ctx.now = n; ctx.manual = manual || null;
-  const rec = C.applyVerdict(st.recs[key], v, ctx);
+  const {d, inner} = drillNow();
+  if (!pick && !inner) return;
+  const n = now(), ctx = {q, now: n, set: S.set, ck: C.checkTally(q, c.mode, c.checks, c.ck), hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || '', drill: d ? d.round : null};
+  const rec = inner ? C.applyRound(st.recs[key], ctx) : C.applyPick(st.recs[key], pick, ctx);
   putDoc('rec', key, rec);
-  const ents = [];
-  for (const [si, text] of Object.entries(c.texts)) if (text && text.trim()) ents.push({d: rec.hist[rec.hist.length - 1].d, at: n, si: +si, text: text.slice(0, 20000), marks: c.marks[si] || C.autoMarks(text, ansTexts(q, +si, c.mode)), v, ai: !!c.segsOk[si]});
+  const p = inner ? null : rec.p, ents = [];
+  for (const [si, text] of Object.entries(c.texts)) if (text && text.trim()) ents.push({d: rec.hist[rec.hist.length - 1].d, at: n, si: +si, text: text.slice(0, 20000), marks: c.marks[si] || C.autoMarks(text, ansTexts(q, +si, c.mode)), p, ai: !!c.segsOk[si]});
   if (ents.length) putDoc('ans', key, C.addAnswers(st.ans[key], ents, key, q.no));
-  if (ctx.drill) { const d2 = C.drillAfter(C.drillOf(st.drill, today()), key, n); if (d2) putApp('drill', d2); else delApp('drill'); }
+  if (d) { const d2 = C.drillAfter(d, key, n); if (d2) putApp('drill', d2); else delApp('drill'); }
   for (const si of Object.keys(c.texts)) sess.set('draft:' + key + ':' + si, null);
-  S.sess.done.push({key, v, no: q.no, topic: q.topic});
+  S.sess.done.push({key, p, no: q.no, topic: q.topic});
   if (S.sess.keys) S.sess.qi++;
   nextCard();
 }
@@ -309,6 +315,7 @@ async function aiGrade() {
       const s = ['hit', 'part', 'miss'].includes(r.s) ? r.s : 'miss';
       c.ai[id] = {s, why: String(r.why || '').slice(0, 60)}; c.checks[id] = s === 'hit';
     }
+    (c.ck ||= {})[c.si] = true;
     c.aiWrong = Array.isArray(res?.wrong) ? res.wrong.map(x => String(x).slice(0, 80)).filter(Boolean).slice(0, 6) : [];
     c.aiMsg = String(res?.comment || '').slice(0, 240);
     const ms = C.marksFromSegs(text, res?.segs, c.keep[c.si]);
@@ -322,52 +329,38 @@ async function aiGrade() {
 }
 ACT.aig = () => aiGrade();
 
-/* ---------- 날짜 바꾸기 ---------- */
-ACT.dateSheet = () => {
-  const c = S.card, q = qOf(c.key), t = C.tally(q, c.mode, c.checks, c.hintUsed), td = today();
-  S.dateV = t.v;
-  const mx = C.addDays(S.set.examDate, -1);
-  openSheet('date', `<h2>다음에 낼 때 바꾸기</h2><p class="hint2">판정은 기록하고 다음 시각만 바꿔요.</p>
-    <div class="seg s3" role="group" aria-label="판정">${['o', 't', 'x'].map(v => `<button data-act="dateV" data-v="${v}" class="${v === t.v ? 'on' : ''}">${VTXT[v]}</button>`).join('')}</div>
-    <label>빠르게 고르기</label><div class="grid4">${[[10, '10분'], [60, '1시간'], [240, '4시간']].map(([mn, l]) => `<button class="sec sm" data-act="dateMin" data-min="${mn}">${l}</button>`).join('')}
-    ${[[1, '내일'], [3, '3일'], [7, '1주'], [14, '2주']].map(([d, l]) => `<button class="sec sm" data-act="dateDay" data-day="${d}">${l}</button>`).join('')}</div>
-    <label for="dnum">직접 넣기</label><div class="row"><input type="number" id="dnum" min="1" max="999" value="2" style="flex:1"><select id="dunit" style="width:110px"><option value="min">분</option><option value="hour">시간</option><option value="day" selected>일</option></select><button class="pri sm" data-act="dateNum">적용</button></div>
-    <label for="ddate">날짜 고르기</label><div class="row"><input type="date" id="ddate" min="${C.addDays(td, 1)}" max="${mx}" value="${C.addDays(td, 1)}" style="flex:1"><button class="pri sm" data-act="dateDate">적용</button></div>
+/* ---------- 다른 간격(더보기): 1주·2주·직접 넣기·날짜 고르기 ---------- */
+ACT.moreSheet = () => {
+  const td = today(), mx = C.addDays(S.set.examDate, -1);
+  openSheet('more', `<h2>다른 간격</h2><p class="hint2">고른 때에 이 문항을 다시 내요. 날 단위는 하루가 바뀌는 시각(${S.set.dayStart}시)부터예요.</p>
+    <div class="row"><button class="sec" data-act="pickDay" data-day="7" style="flex:1">1주</button><button class="sec" data-act="pickDay" data-day="14" style="flex:1">2주</button></div>
+    <label for="dnum">직접 넣기</label><div class="row"><input type="number" id="dnum" min="1" max="999" value="2" style="flex:1"><select id="dunit" style="width:110px"><option value="min">분</option><option value="hour">시간</option><option value="day" selected>일</option></select><button class="pri sm" data-act="pickNum">적용</button></div>
+    <label for="ddate">날짜 고르기</label><div class="row"><input type="date" id="ddate" min="${C.addDays(td, 1)}" max="${mx}" value="${C.addDays(td, 1)}" style="flex:1"><button class="pri sm" data-act="pickDate">적용</button></div>
     <div class="row" style="margin-top:14px"><button class="sec wide" data-act="sheetClose" style="flex:1">닫기</button></div>`);
 };
-ACT.dateV = b => { S.dateV = b.dataset.v; for (const x of b.parentNode.children) x.classList.toggle('on', x === b); };
-const doDate = manual => { closeSheet(); grade(S.dateV || 't', manual); };
-ACT.dateMin = b => doDate({min: +b.dataset.min});
-ACT.dateDay = b => doDate({date: C.addDays(today(), +b.dataset.day)});
-ACT.dateNum = () => {
+const doPick = p => { closeSheet(); choose(p); };
+ACT.pickDay = b => doPick({day: +b.dataset.day});
+ACT.pickNum = () => {
   const n = Math.round(Number($('#dnum').value)), u = $('#dunit').value;
   if (!(n >= 1)) { toast('1 이상의 수를 넣어 주세요.'); return; }
-  doDate(u === 'day' ? {date: C.addDays(today(), n)} : {min: u === 'hour' ? n * 60 : n});
+  doPick(u === 'day' ? {day: n} : {min: u === 'hour' ? n * 60 : n});
 };
-ACT.dateDate = () => { const d = $('#ddate').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast('날짜를 골라 주세요.'); return; } doDate({date: d}); };
+ACT.pickDate = () => { const d = $('#ddate').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast('날짜를 골라 주세요.'); return; } doPick({date: d}); };
 
-/* ---------- 이 문항 일정(간격 고정, 잠시 쉬기, 문항 배수, 문항 단계) ---------- */
+/* ---------- 이 문항 일정(다음에 나올 때, 잠시 쉬기) ---------- */
 ACT.sched = () => {
-  const c = S.card, q = qOf(c.key), r = st.recs[c.key] || {}, L = C.stepsOf(q, r, S.set);
-  const nextTxt = C.isNewRec(r) ? '새 문항' : (C.stepOf(r) >= 0 ? '오늘 반복 ' + (C.stepOf(r) + 1) + '단계 · ' + C.hm(C.dueAtOf(r, S.set.dayStart)) : r.due + ' · 간격 ' + (r.iv || 0) + '일');
+  const c = S.card, q = qOf(c.key), r = st.recs[c.key] || {}, da = C.dueAtOf(r, S.set.dayStart);
+  const nextTxt = C.isNewRec(r) ? '새 문항' : C.stepOf(r) >= 0 ? (r.due === today() ? '오늘 ' : md(r.due) + ' ') + C.hm(da) : md(r.due) + '부터';
   S.schPause = !!r.pause;
-  openSheet('sched', `<h2>이 문항 일정</h2><p class="hint2">${esc(q.no)} · 다음: ${esc(nextTxt)}</p>
-    <label for="sfix">간격 고정(일)</label><p class="hint2">판정과 상관없이 정한 날 수마다 내요. 비우면 끔.</p><input type="number" id="sfix" min="1" max="60" value="${r.fixIv > 0 ? esc(r.fixIv) : ''}" placeholder="끔">
+  openSheet('sched', `<h2>이 문항 일정</h2><p class="hint2">${esc(q.no)} · 다음: ${esc(nextTxt)}${r.p != null ? ' · 지난번 고른 시간 ' + esc(C.pickLabel(r.p)) : ''}</p>
     <label>잠시 쉬기</label><p class="hint2">막판 회독 전까지 오늘 할 것에서 빼요.</p>
     <div class="seg" role="group"><button data-act="schP" data-v="0" class="${!r.pause ? 'on' : ''}">계속 내기</button><button data-act="schP" data-v="1" class="${r.pause ? 'on' : ''}">쉬기</button></div>
-    <label for="smul">이 문항만 간격 배수(0.3~3)</label><input type="number" id="smul" min="0.3" max="3" step="0.1" value="${r.ivMul > 0 ? esc(r.ivMul) : ''}" placeholder="1">
-    <label for="sstep">이 문항만 같은 날 반복 단계(분)</label><p class="hint2">예: 10, 60, 240. 비우면 설정을 따르고(지금 ${esc(L.join(', ') || '없음')}), 0이면 단계 없이 날 단위로만.</p>
-    <input type="text" id="sstep" inputmode="numeric" value="${Array.isArray(r.steps) ? esc(r.steps.length ? r.steps.join(', ') : '0') : ''}">
     <div class="row" style="margin-top:16px"><button class="sec" data-act="sheetClose" style="flex:1">닫기</button><button class="pri" data-act="schSave" style="flex:1">저장</button></div>`);
 };
 ACT.schP = b => { S.schPause = b.dataset.v === '1'; for (const x of b.parentNode.children) x.classList.toggle('on', x === b); };
 ACT.schSave = () => {
-  const c = S.card, q = qOf(c.key), r0 = st.recs[c.key];
-  const r = Object.assign({key: c.key, no: q.no, reps: 0}, r0 || {});
-  const fix = Math.round(Number($('#sfix').value)); if (fix >= 1) r.fixIv = Math.min(60, fix); else delete r.fixIv;
-  const mul = Number($('#smul').value); if (mul > 0 && mul !== 1) r.ivMul = Math.min(3, Math.max(0.3, mul)); else delete r.ivMul;
-  const sv = $('#sstep').value.trim();
-  if (!sv) delete r.steps; else if (/^0$|없음/.test(sv)) r.steps = []; else { const L = sv.split(/[,\s]+/).map(Number).filter(x => x > 0 && x <= 1440).slice(0, 8); if (L.length) r.steps = L; else delete r.steps; }
+  const c = S.card, q = qOf(c.key), r = Object.assign({key: c.key, no: q.no, reps: 0}, st.recs[c.key] || {});
+  for (const k of ['fixIv', 'ivMul', 'steps']) delete r[k];
   if (S.schPause) r.pause = true; else delete r.pause;
   r.at = now();
   putDoc('rec', c.key, r); closeSheet(); toast('이 문항 일정을 저장했어요.'); renderCard();
@@ -407,7 +400,7 @@ function memoSave(force) {
 ACT.memoSave = () => { memoSave(true); closeSheet(); toast('메모를 저장했어요.'); renderCard(); };
 ACT.memoClose = () => { const saved = memoSave(false); closeSheet(); if (saved) toast('메모를 저장했어요.'); renderCard(); };
 
-/* ---------- 단축키(2-1장): Space 정답 보기·다음, 1·2·3 = ○△×, H 힌트, M 메모 ---------- */
+/* ---------- 단축키: Space 정답 보기·다음, 1~4 = 10분·30분·1시간·4시간, 5~7 = 1일·3일·5일, H 힌트, M 메모 ---------- */
 export function cardKey(e) {
   const c = S.card; if (!c || S.view !== 'card') return;
   const q = qOf(c.key); if (!q) return;
@@ -418,8 +411,8 @@ export function cardKey(e) {
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const last = c.si === q.subs.length - 1;
-  if (e.code === 'Space' || e.key === ' ') { if (tag === 'BUTTON' && e.target.closest('.it,.mk,.bl')) return; e.preventDefault(); if (!c.revealed) reveal(); else if (!last) nextSub(); }
-  else if (/^Digit[123]$|^Numpad[123]$/.test(e.code) && c.revealed && last) { e.preventDefault(); grade(['o', 't', 'x'][+e.code.slice(-1) - 1], null); }
+  if (e.code === 'Space' || e.key === ' ') { if (tag === 'BUTTON' && e.target.closest('.it,.mk,.bl')) return; e.preventDefault(); if (!c.revealed) reveal(); else if (!last) nextSub(); else if (drillNow().inner) choose(null); }
+  else if (/^(Digit|Numpad)[1-7]$/.test(e.code) && c.revealed && last) { e.preventDefault(); choose(drillNow().inner ? null : PICKS[+e.code.slice(-1) - 1]); }
   else if (e.code === 'KeyH' && !c.revealed && c.hint < 3) { e.preventDefault(); ACT.hint(); }
   else if (e.code === 'KeyM') { e.preventDefault(); ACT.memo(); }
 }

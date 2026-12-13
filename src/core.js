@@ -1,27 +1,17 @@
-/* 판정·일정·답안 표시 규칙(화면과 저장소에 기대지 않는 순수 함수). 개발 규격 4~6장. */
+/* 고른 시간·일정·답안 표시 규칙(화면과 저장소에 기대지 않는 순수 함수). 개발 규격 4~6장, 10장(시간 단추). */
 
 export const DEF = {
-  examDate: '2027-06-05', newPerDay: 10,
-  base: {o1: 3, oMul: 2.5, t1: 1, tMul: 1.2},
-  mul: {}, steps: [10, 60, 240], stepsBy: {}, dayStart: 4, aheadMin: 20,
+  examDate: '2027-06-05', newPerDay: 10, dayStart: 4, aheadMin: 20,
   aiKey: '', aiModel: 'gemini-3.8-flash', lastBackupAt: 0
 };
 const num = (v, d, lo, hi) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
-const stepList = v => Array.isArray(v) ? v.map(Number).filter(x => Number.isFinite(x) && x > 0 && x <= 1440).slice(0, 8) : null;
 
 /** 저장된 설정 문서를 빠진 칸은 기본값으로 채워 돌려준다(저장하지 않는다). */
 export function normSettings(s) {
   s = s || {};
-  const b = s.base || {};
-  const stepsBy = {};
-  for (const [k, v] of Object.entries(s.stepsBy || {})) { const L = stepList(v); if (L) stepsBy[k] = L; }
-  const mul = {};
-  for (const [k, v] of Object.entries(s.mul || {})) { const x = Number(v); if (Number.isFinite(x) && x > 0) mul[k] = x; }
   return {
     examDate: /^\d{4}-\d{2}-\d{2}$/.test(s.examDate || '') ? s.examDate : DEF.examDate,
     newPerDay: Math.round(num(s.newPerDay, DEF.newPerDay, 0, 100)),
-    base: {o1: num(b.o1, 3, 1, 60), oMul: num(b.oMul, 2.5, 1, 6), t1: num(b.t1, 1, 1, 30), tMul: num(b.tMul, 1.2, 1, 4)},
-    mul, steps: stepList(s.steps) ?? DEF.steps.slice(), stepsBy,
     dayStart: Math.round(num(s.dayStart, 4, 0, 23)), aheadMin: Math.round(num(s.aheadMin, 20, 0, 60)),
     aiKey: typeof s.aiKey === 'string' ? s.aiKey : '', aiModel: (typeof s.aiModel === 'string' && s.aiModel.trim()) || DEF.aiModel,
     lastBackupAt: Number(s.lastBackupAt) || 0
@@ -39,8 +29,6 @@ export const dayStartMs = (ymd, ds) => { const [y, m, d] = parts(ymd); return ne
 export const addDays = (ymd, n) => { const [y, m, d] = parts(ymd); return ymdOf(new Date(y, m - 1, d + n)); };
 export const diffDays = (a, b) => { const [y1, m1, d1] = parts(a), [y2, m2, d2] = parts(b); return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000); };
 export const daysLeft = (today, exam) => diffDays(today, exam);
-/** 간격 상한: ⌊남은 날 ÷ 3⌋, 최소 1. */
-export const capOf = (today, exam) => Math.max(1, Math.floor(daysLeft(today, exam) / 3));
 export const finalStart = exam => addDays(exam, -30);
 
 /* ---------- 키·지문 ---------- */
@@ -103,137 +91,103 @@ export function subModel(q, si, mode) {
   }
   return {label: s.label, q: subQ(q, si, mode), groups, rel, req, n: s.n};
 }
+/* ---------- 체크(선택) ---------- */
 export const hitsOf = (checks, m) => m.rel.filter(it => checks[it.id]).length;
-/** 물음 전체 판정: r = Σgot ÷ Σneed. 1이면 ○, 0.5 이상 △, 그 밖 ×. 힌트를 썼으면 ○를 △로. */
-export function tally(q, mode, checks, hintUsed) {
+/**
+ * 체크한 물음만 센 기억함과 놓친 항목(앞 40자). ck: {물음 번호: true}(항목을 눌렀거나 AI 채점한 물음).
+ * 체크한 물음이 없으면 null: 고른 시간만 기록하고 놓친 항목은 세지 않는다.
+ */
+export function checkTally(q, mode, checks, ck) {
   let need = 0, got = 0;
-  for (let si = 0; si < q.subs.length; si++) { const m = subModel(q, si, mode); need += m.req; got += Math.min(hitsOf(checks, m), m.req); }
-  const r = need ? got / need : 0;
-  let v = r >= 1 ? 'o' : r >= 0.5 ? 't' : 'x';
-  if (hintUsed && v === 'o') v = 't';
-  return {need, got, v};
-}
-/** 체크하지 않은 항목 글 앞 40자(놓친 항목). */
-export function missedItems(q, mode, checks) {
-  const out = [];
-  for (let si = 0; si < q.subs.length; si++) for (const it of subModel(q, si, mode).rel.slice(0, 40)) if (!checks[it.id]) out.push(it.t.slice(0, 40));
-  return out;
+  const missed = [];
+  for (let si = 0; si < q.subs.length; si++) {
+    if (!ck?.[si]) continue;
+    const m = subModel(q, si, mode);
+    need += m.req; got += Math.min(hitsOf(checks, m), m.req);
+    for (const it of m.rel.slice(0, 40)) if (!checks[it.id]) missed.push(it.t.slice(0, 40));
+  }
+  return need ? {got, need, missed} : null;
 }
 
-/* ---------- 간격 ---------- */
-const groupKeys = q => ['grade:' + q.grade, 'core:' + q.core, 'qtype:' + q.qtype, 'ch:' + (q.ch?.n ?? '')];
-/** 묶음 배수(등급·핵심/심화·유형·장)를 모두 곱하고 문항 배수 ivMul을 곱한 값, 0.3~3. */
-export function mulOf(q, rec, set) {
-  let m = 1;
-  for (const k of groupKeys(q)) { const x = set.mul[k]; if (x > 0) m *= x; }
-  if (rec?.ivMul > 0) m *= rec.ivMul;
-  return Math.min(3, Math.max(0.3, m));
-}
-/** 같은 날 반복 단계 목록: 문항의 steps → 맞는 stepsBy 가운데 가장 긴 것 → 전체 steps. */
-export function stepsOf(q, rec, set) {
-  if (Array.isArray(rec?.steps)) return rec.steps;
-  let best = null;
-  for (const k of groupKeys(q)) { const L = set.stepsBy[k]; if (L && (!best || L.length > best.length)) best = L; }
-  return best || set.steps;
-}
+/* ---------- 고른 시간(2026-12-13 사용자 결정: ○△× 판정 없이, 다시 볼 시간을 고르는 것이 곧 평가) ---------- */
+/** 0 = 분·시간 단위(오늘 다시, dueAt 시각부터), -1 = 날 단위(due 날 하루 시작 시각부터). */
 export const stepOf = r => Number.isInteger(r?.step) ? r.step : -1;
 export const dueAtOf = (r, ds) => Number.isFinite(r?.dueAt) ? r.dueAt : r?.due ? dayStartMs(r.due, ds) : 0;
 export const isNewRec = r => !r || !r.reps;
-
-function dayIv(prevIv, v, set, mulv, fix, cap) {
-  if (fix) return Math.min(fix, cap);
-  const b = set.base;
-  const raw = v === 'o' ? (prevIv ? prevIv * b.oMul : b.o1) : (prevIv ? prevIv * b.tMul : b.t1);
-  return Math.min(Math.max(1, Math.round(raw * mulv)), cap);
+const LEGACY_P = {x: 10, t: 1440, o: 4320}; // ○△× 시절 기록(v)을 세 묶음으로 볼 때만 씀
+/** 기록 한 줄(hist·r3·답안·끝 화면)의 고른 시간(분). 없으면 null. */
+export const pOf = h => h == null ? null : Number.isFinite(h.p) ? h.p : (LEGACY_P[h.v] ?? null);
+/** 세 묶음: now 오늘 다시(1일 미만), tmr 내일(1일), later 그 뒤(2일 이상). */
+export const bucketOf = p => p == null ? '' : p < 1440 ? 'now' : p < 2880 ? 'tmr' : 'later';
+export const BUCKET = {now: '오늘 다시', tmr: '내일', later: '그 뒤'};
+/** 고른 시간 글: 10분, 1시간, 1.5시간, 1일, 5일, 1주, 2주. */
+export function pickLabel(p) {
+  if (p == null) return '';
+  if (p < 60) return p + '분';
+  if (p < 1440) return (p % 60 ? (p / 60).toFixed(1).replace(/\.0$/, '') : p / 60) + '시간';
+  const d = Math.round(p / 1440);
+  return d === 7 ? '1주' : d === 14 ? '2주' : d + '일';
 }
-const firstIv = (v, set, mulv, fix, cap) => Math.min(fix || Math.max(1, Math.round((v === 'o' ? set.base.o1 : set.base.t1) * mulv)), cap);
-
-/**
- * 판정 하나를 적용한 새 기록을 돌려준다(저장은 부르는 쪽).
- * ctx: {q, now, set(normSettings), t: {got, need, hint, ai, mode}, missed: [항목 글],
- *       drill: 회차 번호 또는 null, manual: null | {min} | {date: 'YYYY-MM-DD'}}
- */
-export function applyVerdict(rec0, v, ctx) {
-  const {q, now, set} = ctx, ds = set.dayStart, today = dayOf(now, ds);
-  const r = Object.assign({}, rec0 || {});
-  const isNew = isNewRec(rec0), L = stepsOf(q, rec0, set), mulv = mulOf(q, rec0, set);
-  const cap = capOf(today, set.examDate), fix = rec0?.fixIv > 0 ? Math.round(rec0.fixIv) : 0;
-  let step = isNew ? null : stepOf(rec0), iv = isNew ? 0 : (rec0.iv || 0), dueAt;
-  const at = (m) => now + m * 60000;
-  const toDay = (n) => { iv = n; step = -1; dueAt = dayStartMs(addDays(today, n), ds); };
-
-  if (ctx.manual) {
-    if (ctx.manual.date) {
-      let d = ctx.manual.date;
-      if (diffDays(d, set.examDate) <= 0) d = addDays(set.examDate, -1);
-      if (diffDays(today, d) < 1) d = addDays(today, 1);
-      iv = diffDays(today, d); step = -1; dueAt = dayStartMs(d, ds);
-    } else {
-      dueAt = at(ctx.manual.min);
-      if (step === null) step = L.length ? 0 : -1;
-    }
-  } else if (ctx.drill) {
-    if (rec0?.drillDay !== today) {
-      r.drillDay = today;
-      r.drillBase = isNew ? {} : {due: rec0.due || today, iv: rec0.iv || 0, step: stepOf(rec0), dueAt: dueAtOf(rec0, ds)};
-    }
-    const b = r.drillBase || {}, fresh = !b.due || b.step >= 0;
-    if (v === 'x') {
-      if (L.length) { step = 0; iv = 0; dueAt = dayStartMs(addDays(today, 1), ds); }
-      else toDay(1);
-    } else toDay(fresh ? firstIv(v, set, mulv, fix, cap) : dayIv(b.iv, v, set, mulv, fix, cap));
-  } else if (!L.length) {
-    if (v === 'x') { iv = 0; step = -1; dueAt = now; }
-    else {
-      let n = dayIv(isNew ? 0 : rec0.iv, v, set, mulv, fix, cap);
-      if (n > 1 && (rec0?.hist || []).some(h => h.d === today && h.v === 'x')) n = 1;
-      toDay(n);
-    }
-  } else if (isNew) { step = 0; iv = 0; dueAt = at(L[0]); }
-  else if (step >= 0) {
-    const i = Math.min(step, L.length - 1);
-    if (v === 'o') { if (i + 1 < L.length) { step = i + 1; dueAt = at(L[i + 1]); } else toDay(firstIv('o', set, mulv, fix, cap)); }
-    else if (v === 't') { step = i; dueAt = at(L[i]); }
-    else { step = 0; dueAt = at(L[0]); }
-    if (step >= 0) iv = 0;
-  } else if (v === 'x') { step = 0; iv = 0; dueAt = at(L[0]); }
-  else toDay(dayIv(rec0.iv, v, set, mulv, fix, cap));
-
-  const t = ctx.t || {};
-  r.key = q.key || keyOf(q.no); r.no = q.no; r.v = v; r.iv = iv; r.step = step; r.dueAt = dueAt; r.due = dayOf(dueAt, ds);
-  r.reps = (rec0?.reps || 0) + 1; r.at = now; r.mode = t.mode || '';
+function histEntry(today, ctx) {
+  const h = {d: today, hint: !!ctx.hint, ai: !!ctx.ai, mode: ctx.mode || ''};
+  if (ctx.ck) { h.got = ctx.ck.got; h.need = ctx.ck.need; }
+  if (ctx.drill) h.drill = ctx.drill;
+  return h;
+}
+function baseRec(rec0, ctx) {
+  const {q, now} = ctx, r = Object.assign({}, rec0 || {});
+  for (const k of ['v', 'drillDay', 'drillBase', 'fixIv', 'ivMul', 'steps']) delete r[k]; // 옛 판정·간격 칸
+  r.key = q.key || keyOf(q.no); r.no = q.no; r.at = now; r.mode = ctx.mode || '';
   const fp = fpOf(q);
   const miss = (rec0?.fp && rec0.fp !== fp) ? {} : Object.assign({}, rec0?.miss || {});
-  for (const k of ctx.missed || []) miss[k] = (miss[k] || 0) + 1;
+  for (const k of ctx.ck?.missed || []) miss[k] = (miss[k] || 0) + 1;
   r.miss = miss; r.fp = fp;
-  const h = {d: today, v, got: t.got ?? 0, need: t.need ?? 0, hint: !!t.hint, ai: !!t.ai, mode: t.mode || ''};
-  if (ctx.manual) h.manual = true;
-  if (ctx.drill) h.drill = ctx.drill;
+  return r;
+}
+/**
+ * 고른 시간을 적용한 새 기록(저장은 부르는 쪽).
+ * pick: {min: 분} | {day: 날 수} | {date: 'YYYY-MM-DD'}. 1일(1440분) 이상인 분은 날로 바꾼다.
+ * ctx: {q, now, set(normSettings), ck: checkTally 결과 또는 null, hint, ai, mode, drill: 회차 번호 또는 null}
+ * 분·시간은 지금부터, 날은 그날 하루 시작 시각부터. 시험일 전날을 넘기지 않고, 날은 적어도 내일.
+ */
+export function applyPick(rec0, pick, ctx) {
+  const {now, set} = ctx, ds = set.dayStart, today = dayOf(now, ds), r = baseRec(rec0, ctx);
+  if (pick.min >= 1440) pick = {day: Math.round(pick.min / 1440)};
+  let p;
+  if (pick.min > 0) { p = Math.round(pick.min); r.step = 0; r.iv = 0; r.dueAt = now + p * 60000; }
+  else {
+    let d = pick.date || addDays(today, Math.max(1, Math.round(pick.day || 1)));
+    if (diffDays(d, set.examDate) <= 0) d = addDays(set.examDate, -1);
+    if (diffDays(today, d) < 1) d = addDays(today, 1);
+    r.step = -1; r.iv = diffDays(today, d); r.dueAt = dayStartMs(d, ds); p = r.iv * 1440;
+  }
+  r.due = dayOf(r.dueAt, ds); r.p = p; r.reps = (rec0?.reps || 0) + 1;
+  const h = histEntry(today, ctx); h.p = p;
   r.hist = [...(rec0?.hist || []), h].slice(-40);
   const r3 = r3Of(rec0).slice();
-  if (r3.length < 3 && !r3.some(x => x.d === today)) r3.push({d: today, v});
+  if (r3.length < 3 && !r3.some(x => x.d === today)) r3.push({d: today, p});
   r.r3 = r3;
   return r;
 }
-/** 1·2·3회독 칸: 서로 다른 날짜의 첫 판정 3개. r3이 없는 옛 기록은 hist에서 만든다. */
+/** 오늘 반복 묶음의 마지막이 아닌 회차: 공부한 기록만 남기고 일정(due·dueAt·reps)은 그대로 둔다. */
+export function applyRound(rec0, ctx) {
+  const r = baseRec(rec0, ctx);
+  r.hist = [...(rec0?.hist || []), histEntry(dayOf(ctx.now, ctx.set.dayStart), ctx)].slice(-40);
+  return r;
+}
+/** 1·2·3회독 칸: 서로 다른 날짜에 처음 고른 시간 3개({d, p}, 옛 기록은 {d, v}). */
 export function r3Of(rec) {
   if (Array.isArray(rec?.r3)) return rec.r3;
   const out = [];
-  for (const h of rec?.hist || []) if (out.length < 3 && !out.some(x => x.d === h.d)) out.push({d: h.d, v: h.v});
+  for (const h of rec?.hist || []) if (out.length < 3 && pOf(h) != null && !out.some(x => x.d === h.d)) out.push({d: h.d, p: pOf(h)});
   return out;
 }
-/** 판정 단추에 보일 다음 시각 글(미리 계산). */
-export function nextLabel(rec0, v, ctx) {
-  const r = applyVerdict(rec0, v, Object.assign({}, ctx, {missed: []}));
-  const {now, set} = ctx, today = dayOf(now, set.dayStart);
-  if (r.step >= 0 || r.iv === 0) {
-    const m = Math.max(0, Math.round((r.dueAt - now) / 60000));
-    if (r.due !== today && r.step < 0) return '내일';
-    if (m < 60) return m <= 0 ? '바로 다시' : m + '분 뒤';
-    if (r.due !== today) return '내일 ' + hm(r.dueAt);
-    return (m % 60 ? (m / 60).toFixed(1).replace(/\.0$/, '') : m / 60) + '시간 뒤';
-  }
-  return r.iv === 1 ? '내일' : r.iv + '일 뒤';
+/** 마지막으로 공부한 날에 처음 고른 시간(분). 헷갈렸던 문항·약한 장에 쓴다. */
+export function dayFirstPick(rec) {
+  const H = (rec?.hist || []).filter(h => pOf(h) != null);
+  if (!H.length) return null;
+  const d = H[H.length - 1].d;
+  return pOf(H.find(h => h.d === d));
 }
 export const hm = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 
@@ -244,8 +198,8 @@ const firstDay = r => r3Of(r)[0]?.d || r?.hist?.[0]?.d || '';
 
 /**
  * 오늘 공부 목록. qs: flatten 결과, recs: {키: 기록}.
- * 돌려주는 것: stepDue(단계 문항, 때가 됨), dayDue(날 단위 복습·막판 회독), news(오늘 낼 새 문항),
- * ahead(앞당겨 낼 단계 문항), nextAt(오늘 안 다음 시각), newToday, finalOn
+ * 돌려주는 것: stepDue(분·시간 단위로 고른 문항, 때가 됨), dayDue(날 단위 복습·막판 회독), news(오늘 낼 새 문항),
+ * ahead(앞당겨 낼 분·시간 단위 문항), nextAt(오늘 안 다음 시각), newToday, finalOn
  */
 export function buildToday(qs, recs, set, now, drill) {
   const ds = set.dayStart, today = dayOf(now, ds), tomorrow0 = dayStartMs(addDays(today, 1), ds);
@@ -282,10 +236,10 @@ export function buildToday(qs, recs, set, now, drill) {
   const nexts = [...ahead, ...later].map(DA);
   return {today, stepDue, dayDue, news: news.slice(0, newLeft), newAll: news.length, ahead, later, nextAt: nexts.length ? Math.min(...nexts) : 0, newToday, finalOn, finalN, drill: dr};
 }
-/** 낼 순서: 단계 문항 → 날 단위 복습 → 새 문항 → 앞당길 단계 문항. */
+/** 낼 순서: 때가 된 분·시간 단위 문항 → 날 단위 복습 → 새 문항 → 앞당길 분·시간 단위 문항. */
 export const pickNext = t => t.stepDue[0] || t.dayDue[0] || t.news[0] || t.ahead[0] || null;
 
-/** 오늘 반복 묶음: 한 문항 판정 뒤의 묶음 문서(null이면 지운다). */
+/** 오늘 반복 묶음: 한 문항을 마친 뒤의 묶음 문서(null이면 지운다). */
 export function drillAfter(drill, key, now) {
   const d = Object.assign({}, drill, {done: [...new Set([...(drill.done || []), key])], at: now});
   if (d.keys.every(k => d.done.includes(k))) {

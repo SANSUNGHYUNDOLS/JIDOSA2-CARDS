@@ -9,17 +9,17 @@ Large-scale Flashcard App
 - AI 채점은 선택 기능입니다. 본인 Gemini API 키를 앱 설정에 넣을 때만 켜지고, 키는 본인 Firestore 설정 문서에만 저장됩니다(코드·백업 파일에는 넣지 않음).
 
 ## 폴더
-- `src/` 앱 원본(오늘·카드·골라 보기·설정 화면, 판정과 일정 규칙은 `src/core.js`)
+- `src/` 앱 원본(오늘·카드·골라 보기·설정 화면, 고른 시간과 일정 규칙은 `src/core.js`)
 - `docs/` 배포본. GitHub Pages가 여기서 엽니다. `npm run build`로 만듭니다.
 - `tools/build.mjs` 빌드(esbuild로 묶고 서비스 워커에 판 번호를 넣음)
-- `test/` 자동 시험. `core.test.mjs`(판정·일정 규칙), `e2e.mjs`(가상 기기 두 대로 통과 기준 전체)
+- `test/` 자동 시험. `core.test.mjs`(고른 시간·일정 규칙), `e2e.mjs`(가상 기기 두 대로 통과 기준 전체)
 - `firestore.rules` Firestore 보안 규칙(본인만, 같은 문서는 저장 시각이 늦은 쪽만 남김)
 
 ## 만들기와 시험
 ```
 npm install
 npm run build
-npm test                 # 판정·일정 규칙. test/out/basic.json 이 필요함(저장소에 넣지 않음)
+npm test                 # 고른 시간·일정 규칙. test/out/basic.json 이 필요함(저장소에 넣지 않음)
 npx firebase emulators:start --only auth,firestore --project demo-jidosa2   # 다른 창에서
 npm run e2e              # 가상 기기 두 대, 오프라인, 270문항 전부, 폭 3가지, 백업·복원, 시험 시계
 ```

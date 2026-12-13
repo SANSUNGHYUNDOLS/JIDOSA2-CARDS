@@ -1,12 +1,12 @@
 /* 골라 보기: 조건으로 문항을 골라 풀거나 오늘 반복 묶음을 만든다. */
 import * as C from './core.js';
 import {st, putApp} from './store.js';
-import {S, ACT, CHG, esc, roman, VTXT, app, bar, showTabs, openSheet, closeSheet, toast, qsReady, typeName, kindName, $} from './ui.js';
+import {S, ACT, CHG, esc, roman, app, bar, showTabs, openSheet, closeSheet, toast, qsReady, typeName, kindName, $} from './ui.js';
 import {now} from './clock.js';
 import {startPick, startDrill, openOne} from './card.js';
 import {bankMsg} from './today.js';
 
-const PRESETS = [['', '전체'], ['tx', '△×만 다시'], ['miss', '오늘 놓친 것만'], ['memo', '내 메모가 있는 문항'], ['wrong', '틀린 곳이 있는 내 답안']];
+const PRESETS = [['', '전체'], ['conf', '헷갈렸던 문항'], ['miss', '오늘 놓친 것만'], ['memo', '내 메모가 있는 문항'], ['wrong', '틀린 곳이 있는 내 답안']];
 const F = {grade: ['S', 'A', 'B', 'C'], core: ['핵심', '심화'], qtype: ['단답형', '단답형(빈칸)', '논술형'], kind: ['규칙', '지침', '공통', '법령', '고시']};
 const FN = {grade: '등급', core: '핵심/심화', qtype: '유형', kind: '출처'};
 const qtName = t => t === '단답형' ? '단답' : t === '단답형(빈칸)' ? '빈칸' : '논술';
@@ -16,8 +16,8 @@ export function filtered() {
   const p = S.pick, f = p.f, td = C.dayOf(now(), S.set.dayStart), tx = p.text.trim().toLowerCase();
   return st.qs.filter(q => {
     const r = st.recs[q.key];
-    if (p.preset === 'tx' && !(r?.reps && (r.v === 't' || r.v === 'x'))) return false;
-    if (p.preset === 'miss' && !(r?.hist || []).some(h => h.d === td && h.v !== 'o')) return false;
+    if (p.preset === 'conf') { const x = C.dayFirstPick(r); if (x == null || x >= 1440) return false; } // 마지막 공부한 날 처음 고른 시간이 1일 미만
+    if (p.preset === 'miss' && !(r?.hist || []).some(h => h.d === td && h.need > 0 && h.got < h.need)) return false; // 오늘 체크에서 놓친 항목이 있음
     if (p.preset === 'memo' && !hasNote(st.notes[q.key])) return false;
     if (p.preset === 'wrong' && !C.hasWrong(st.ans[q.key])) return false;
     if (f.ch.length && !f.ch.includes(q.ch.n)) return false;
@@ -61,7 +61,7 @@ function updateList() {
   const el = $('#plist'); if (!el) return;
   el.innerHTML = L.map(q => {
     const r = st.recs[q.key], r3 = C.r3Of(r), on = !S.pick.off[q.key];
-    const cells = [0, 1, 2].map(i => r3[i] ? `<i class="v ${r3[i].v}">${VTXT[r3[i].v]}</i>` : '<i class="v">–</i>').join('');
+    const cells = [0, 1, 2].map(i => { const x = C.pOf(r3[i]); return x != null ? `<i class="v b-${C.bucketOf(x)}">${esc(C.pickLabel(x))}</i>` : '<i class="v">–</i>'; }).join('');
     const due = C.isNewRec(r) ? '새 문항' : r.pause ? '쉬는 중' : (r.due || '').slice(5).replace('-', '.') + ' 복습';
     return `<li><input type="checkbox" class="ck2" data-chg="pon" data-key="${esc(q.key)}"${on ? ' checked' : ''} aria-label="고르기"><span class="ty">${typeName(q)}</span><button class="tt" data-act="pone" data-key="${esc(q.key)}"><b>${esc(q.topic)}</b><small>${esc(q.no)} · ${esc(due)}</small></button><div class="rd" aria-label="1·2·3회독">${cells}</div></li>`;
   }).join('') || '<li><span></span><span class="note">조건에 맞는 문항이 없어요.</span><span></span></li>';

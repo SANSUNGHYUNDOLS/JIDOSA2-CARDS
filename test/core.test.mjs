@@ -1,4 +1,4 @@
-// 판정·일정 규칙 단위 시험: TZ=Asia/Seoul node --test test/
+// 고른 시간·일정 규칙 단위 시험: TZ=Asia/Seoul node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,87 +11,62 @@ const Q = no => QS.find(q => q.no === no);
 const T = (s) => new Date(s).getTime(); // 'YYYY-MM-DDTHH:MM' 현지(서울)
 const set0 = (o = {}) => C.normSettings(Object.assign({examDate: '2027-06-05'}, o));
 const qA = Q('A-공통-규-38-01');
-const run = (rec, v, now, set, extra = {}) => C.applyVerdict(rec, v, Object.assign({q: qA, now, set, t: {got: 1, need: 1}}, extra));
+const pick = (rec, p, now, set, extra = {}) => C.applyPick(rec, p, Object.assign({q: qA, now, set, ck: null, mode: ''}, extra));
 
 test('하루 시작 4시 기준 날짜', () => {
   assert.equal(C.dayOf(T('2026-12-13T03:59'), 4), '2026-12-12');
   assert.equal(C.dayOf(T('2026-12-13T04:00'), 4), '2026-12-13');
   assert.equal(C.dayStartMs('2026-12-14', 4), T('2026-12-14T04:00'));
   assert.equal(C.diffDays('2026-12-13', '2027-06-05'), 174);
-  assert.equal(C.capOf('2026-12-13', '2027-06-05'), 58);
 });
 
-test('새 문항: 10분 → 1시간 → 4시간 → 3일, △ 같은 단계, × 처음부터', () => {
-  const s = set0(); let now = T('2026-12-13T09:00');
-  let r = run(null, 'o', now, s);
-  assert.deepEqual([r.step, r.dueAt, r.iv, r.due, r.reps], [0, now + 10 * 6e4, 0, '2026-12-13', 1]);
-  now += 10 * 6e4; r = run(r, 'o', now, s); assert.deepEqual([r.step, r.dueAt], [1, now + 60 * 6e4]);
-  now += 60 * 6e4; r = run(r, 't', now, s); assert.deepEqual([r.step, r.dueAt], [1, now + 60 * 6e4]);
-  now += 60 * 6e4; r = run(r, 'x', now, s); assert.deepEqual([r.step, r.dueAt], [0, now + 10 * 6e4]);
-  now += 10 * 6e4; r = run(r, 'o', now, s); assert.equal(r.step, 1);
-  now += 60 * 6e4; r = run(r, 'o', now, s); assert.deepEqual([r.step, r.dueAt], [2, now + 240 * 6e4]);
-  now += 240 * 6e4; r = run(r, 'o', now, s);
-  assert.deepEqual([r.step, r.iv, r.due, r.dueAt], [-1, 3, '2026-12-16', T('2026-12-16T04:00')]);
-  assert.equal(r.hist.length, 7); assert.deepEqual(r.r3, [{d: '2026-12-13', v: 'o'}]);
-});
-
-test('날 단위: ○ ×2.5, △ ×1.2, ×는 10분 단계부터', () => {
-  const s = set0(), now = T('2026-12-16T08:00');
-  const rec = {key: qA.key, no: qA.no, reps: 7, iv: 3, step: -1, due: '2026-12-16', hist: [{d: '2026-12-13', v: 'o'}]};
-  assert.equal(run(rec, 'o', now, s).iv, 8);           // 7.5 → 8
-  assert.equal(run(rec, 't', now, s).iv, 4);           // 3.6 → 4
-  const x = run(rec, 'x', now, s); assert.deepEqual([x.step, x.iv, x.dueAt], [0, 0, now + 10 * 6e4]);
-  assert.deepEqual(run(rec, 'o', now, s).r3, [{d: '2026-12-13', v: 'o'}, {d: '2026-12-16', v: 'o'}]);
-});
-
-test('묶음 배수·문항 배수·간격 고정·시험일 상한', () => {
-  const now = T('2026-12-16T08:00');
-  const sS = set0({mul: {'grade:A': 0.7}});
-  const rec = {reps: 3, iv: 2, step: -1, due: '2026-12-16'};
-  assert.equal(run(rec, 'o', now, sS).iv, 4);          // 2×2.5×0.7 = 3.5 → 4
-  assert.equal(run({reps: 3, step: 2, iv: 0}, 'o', now, sS).iv, 2); // 졸업 3×0.7 = 2.1 → 2
-  assert.equal(run(Object.assign({ivMul: 2}, rec), 'o', now, sS).iv, 7); // 2×2.5×1.4 = 7
-  assert.equal(run(Object.assign({fixIv: 5}, rec), 't', now, sS).iv, 5);
-  assert.equal(run({reps: 3, step: 2, iv: 0, fixIv: 6}, 'o', now, sS).iv, 6);
-  const near = set0({examDate: '2026-12-26'});         // 남은 10일 → 상한 3
-  assert.equal(run({reps: 3, iv: 8, step: -1, due: '2026-12-16'}, 'o', now, near).iv, 3);
-  assert.equal(C.mulOf(qA, {ivMul: 10}, sS), 3);
-});
-
-test('같은 날 반복 없음(steps []): 옛 × 규칙', () => {
-  const s = set0({steps: []}); let now = T('2026-12-13T09:00');
-  let r = run(null, 'o', now, s); assert.deepEqual([r.step, r.iv, r.due], [-1, 3, '2026-12-16']);
-  r = run(null, 'x', now, s); assert.deepEqual([r.iv, r.dueAt, r.due], [0, now, '2026-12-13']);
-  now += 6e4; r = run(r, 'o', now, s); assert.deepEqual([r.iv, r.due], [1, '2026-12-14']);
-});
-
-test('오늘 반복 묶음: 단계를 건너뛰고 그날 마지막 판정으로 정함', () => {
-  const s = set0(); let now = T('2026-12-13T09:00');
-  let r = run(null, 'x', now, s, {drill: 1}); assert.deepEqual(r.drillBase, {}); assert.equal(r.drillDay, '2026-12-13');
-  assert.deepEqual([r.step, r.due], [0, '2026-12-14']);
-  now += 3600e3; r = run(r, 'o', now, s, {drill: 2}); assert.deepEqual([r.step, r.iv, r.due], [-1, 3, '2026-12-16']);
-  now += 3600e3; r = run(r, 't', now, s, {drill: 3}); assert.deepEqual([r.iv, r.due], [1, '2026-12-14']);
-  assert.deepEqual(r.drillBase, {}); assert.equal(r.hist.at(-1).drill, 3);
-  const day = {reps: 5, iv: 4, step: -1, due: '2026-12-13', dueAt: T('2026-12-13T04:00')};
-  let d = run(day, 'o', now, s, {drill: 1}); assert.equal(d.iv, 10);         // 날 단위 ○: 4×2.5
-  d = run(d, 'x', now + 1, s, {drill: 2}); assert.deepEqual([d.step, d.due], [0, '2026-12-14']);
-  d = run(d, 't', now + 2, s, {drill: 3}); assert.equal(d.iv, 5);           // drillBase iv 4 × 1.2 = 4.8 → 5
-  const e = run(day, 'x', now, set0({steps: []}), {drill: 1}); assert.deepEqual([e.step, e.iv, e.due], [-1, 1, '2026-12-14']);
-});
-
-test('날짜 바꾸기: 분·시간은 단계 그대로, 날짜는 날 단위', () => {
+test('고른 시간: 분·시간은 지금부터, 날은 하루 시작 시각부터, ○△× 칸 없음', () => {
   const s = set0(), now = T('2026-12-13T09:00');
-  const rec = {reps: 2, step: 1, iv: 0, due: '2026-12-13'};
-  let r = run(rec, 't', now, s, {manual: {min: 240}}); assert.deepEqual([r.step, r.dueAt], [1, now + 240 * 6e4]); assert.equal(r.hist.at(-1).manual, true);
-  r = run(rec, 'o', now, s, {manual: {date: '2026-12-20'}}); assert.deepEqual([r.step, r.iv, r.due], [-1, 7, '2026-12-20']);
-  r = run(rec, 'o', now, s, {manual: {date: '2027-07-01'}}); assert.equal(r.due, '2027-06-04');
+  let r = pick(null, {min: 10}, now, s);
+  assert.deepEqual([r.step, r.iv, r.dueAt, r.due, r.p, r.reps], [0, 0, now + 10 * 6e4, '2026-12-13', 10, 1]);
+  assert.equal(r.v, undefined); assert.deepEqual(r.r3, [{d: '2026-12-13', p: 10}]); assert.equal(r.hist[0].p, 10);
+  r = pick(r, {min: 30}, now + 600e3, s); assert.equal(r.dueAt, now + 600e3 + 30 * 6e4); assert.equal(r.r3.length, 1); // 같은 날은 첫 시간만
+  r = pick(r, {day: 3}, now + 1200e3, s);
+  assert.deepEqual([r.step, r.iv, r.due, r.dueAt, r.p, r.reps], [-1, 3, '2026-12-16', T('2026-12-16T04:00'), 4320, 3]);
+  r = pick(r, {day: 1}, T('2026-12-16T23:30'), s); assert.deepEqual([r.due, r.dueAt], ['2026-12-17', T('2026-12-17T04:00')]); // 밤에 1일 → 다음 날 아침
+  assert.deepEqual(r.r3.map(x => x.p), [10, 1440]);
+  r = pick(r, {min: 48 * 60}, now, s); assert.deepEqual([r.step, r.iv, r.p], [-1, 2, 2880]);        // 1일 넘는 분은 날로
+  r = pick(r, {date: '2027-07-01'}, now, s); assert.equal(r.due, '2027-06-04');                      // 시험일 전날까지
+  r = pick(r, {date: '2026-12-13'}, now, s); assert.equal(r.due, '2026-12-14');                      // 날은 적어도 내일
+  const old = {reps: 3, v: 'o', fixIv: 5, ivMul: 2, steps: [10], drillBase: {}, drillDay: '2026-12-12', pause: true};
+  r = pick(old, {min: 60}, now, s);
+  for (const k of ['v', 'fixIv', 'ivMul', 'steps', 'drillBase', 'drillDay']) assert.equal(r[k], undefined, k);
+  assert.equal(r.pause, true);
 });
 
-test('놓친 항목과 개정됨(fp)', () => {
+test('체크는 선택: 체크한 물음만 세고 그때만 놓친 항목, fp가 바뀌면 새로', () => {
+  const s = set0(), now = T('2026-12-13T09:00'), m0 = C.subModel(qA, 0, '규칙형');
+  assert.equal(C.checkTally(qA, '규칙형', {}, {}), null);
+  const one = {[m0.rel[0].id]: true}, ck = C.checkTally(qA, '규칙형', one, {0: true});
+  assert.equal(ck.got, 1); assert.equal(ck.need, m0.req); assert.equal(ck.missed.length, m0.rel.length - 1);
+  let r = pick(null, {min: 10}, now, s); assert.deepEqual(r.miss, {}); assert.equal(r.hist[0].need, undefined);
+  r = pick(r, {min: 10}, now + 1, s, {ck: {got: 1, need: 3, missed: ['가', '나']}}); assert.deepEqual(r.miss, {'가': 1, '나': 1}); assert.deepEqual([r.hist[1].got, r.hist[1].need], [1, 3]);
+  r = pick(r, {min: 10}, now + 2, s, {ck: {got: 2, need: 3, missed: ['가']}}); assert.equal(r.miss['가'], 2); assert.equal(r.fp, C.fpOf(qA));
+  r = pick(Object.assign({}, r, {fp: 'deadbeef'}), {min: 10}, now + 3, s, {ck: {got: 0, need: 1, missed: ['다']}}); assert.deepEqual(r.miss, {'다': 1});
+});
+
+test('오늘 반복 묶음: 마지막이 아닌 회차는 일정 그대로, 마지막 회차에서 고른 시간', () => {
   const s = set0(), now = T('2026-12-13T09:00');
-  let r = run(null, 'x', now, s, {missed: ['가', '나']}); assert.deepEqual(r.miss, {'가': 1, '나': 1}); assert.equal(r.fp, C.fpOf(qA));
-  r = run(r, 'x', now + 1, s, {missed: ['가']}); assert.equal(r.miss['가'], 2);
-  r = run(Object.assign({}, r, {fp: 'deadbeef'}), 'x', now + 2, s, {missed: ['다']}); assert.deepEqual(r.miss, {'다': 1});
+  const day = {reps: 4, step: -1, iv: 4, due: '2026-12-13', dueAt: T('2026-12-13T04:00'), r3: [{d: '2026-12-01', p: 4320}]};
+  let d = C.applyRound(day, {q: qA, now, set: s, ck: null, drill: 1});
+  assert.deepEqual([d.reps, d.step, d.iv, d.due, d.dueAt, d.r3.length], [4, -1, 4, '2026-12-13', T('2026-12-13T04:00'), 1]);
+  assert.equal(d.hist.at(-1).drill, 1); assert.equal(d.hist.at(-1).p, undefined);
+  d = pick(d, {day: 3}, now + 3600e3, s, {drill: 2}); assert.deepEqual([d.reps, d.iv, d.due, d.hist.at(-1).drill], [5, 3, '2026-12-16', 2]);
+  const n = C.applyRound(null, {q: qA, now, set: s, ck: null, drill: 1});
+  assert.ok(C.isNewRec(n)); assert.deepEqual(C.r3Of(n), []);
+});
+
+test('세 묶음·시간 글·헷갈렸던 문항(마지막 공부한 날 처음 고른 시간)', () => {
+  assert.deepEqual([10, 240, 1439, 1440, 2879, 2880, 4320].map(C.bucketOf), ['now', 'now', 'now', 'tmr', 'tmr', 'later', 'later']);
+  assert.deepEqual([10, 30, 60, 90, 240, 1440, 4320, 7200, 10080, 20160].map(C.pickLabel), ['10분', '30분', '1시간', '1.5시간', '4시간', '1일', '3일', '5일', '1주', '2주']);
+  assert.deepEqual([C.pOf({v: 'x'}), C.pOf({v: 'o'}), C.pOf({p: 30}), C.pOf({d: '2026-12-13'}), C.pOf(null)], [10, 4320, 30, null, null]);
+  const rec = {hist: [{d: '2026-12-13', p: 4320}, {d: '2026-12-16', p: 10}, {d: '2026-12-16', p: 1440}, {d: '2026-12-16', drill: 1}]};
+  assert.equal(C.dayFirstPick(rec), 10); assert.equal(C.dayFirstPick({hist: [{d: '2026-12-13', drill: 1}]}), null);
 });
 
 test('필요한 수(req): alt_n과 min(n, 항목 수)', () => {
@@ -106,14 +81,14 @@ test('필요한 수(req): alt_n과 min(n, 항목 수)', () => {
   for (const q of QS) for (const mode of (q.kind === '공통' ? ['규칙형', '지침형'] : [null])) {
     for (let si = 0; si < q.subs.length; si++) { const m = C.subModel(q, si, mode); assert.ok(m.rel.length > 0 && m.req > 0, q.no + ' ' + si); n++; }
     const all = {}; for (let si = 0; si < q.subs.length; si++) for (const it of C.subModel(q, si, mode).rel) all[it.id] = true;
-    assert.equal(C.tally(q, mode, all, false).v, 'o', q.no); assert.equal(C.tally(q, mode, all, true).v, 't');
-    assert.equal(C.tally(q, mode, {}, false).v, 'x');
+    const ckAll = Object.fromEntries(q.subs.map((_, si) => [si, true])), ta = C.checkTally(q, mode, all, ckAll);
+    assert.equal(ta.got, ta.need, q.no); assert.equal(C.checkTally(q, mode, {}, ckAll).got, 0); assert.equal(C.checkTally(q, mode, all, {}), null);
   }
   assert.ok(n >= 524);
   assert.equal(QS.length, 270);
 });
 
-test('오늘 할 것: 단계 → 날 단위 → 새 문항, 하루 새 문항 수, 쉬기, 앞당기기', () => {
+test('오늘 할 것: 분·시간 단위 → 날 단위 → 새 문항, 하루 새 문항 수, 쉬기, 앞당기기', () => {
   const s = set0({newPerDay: 3}), now = T('2026-12-13T09:00'), qs = QS.slice(0, 12);
   const k = i => qs[i].key, recs = {};
   recs[k(0)] = {reps: 1, step: 0, dueAt: now - 1, due: '2026-12-13', r3: [{d: '2026-12-13', v: 'x'}]};
@@ -176,15 +151,4 @@ test('내 답안 문서: 물음마다 10개, 20만 바이트', () => {
   doc = C.addAnswers(doc, [{si: 1, at: 99, text: 'zz', marks: [[0, 2, 'x']]}], 'k', 'S-k'); assert.equal(C.hasWrong(doc), true);
   const big = C.addAnswers(null, Array.from({length: 30}, (_, i) => ({si: i, at: i, text: '가'.repeat(9000), marks: []})), 'k', 'S-k');
   assert.ok(new TextEncoder().encode(JSON.stringify(big)).length <= 200000);
-});
-
-test('판정 단추의 다음 시각 글', () => {
-  const s = set0(), now = T('2026-12-13T09:00'), ctx = {q: qA, now, set: s, t: {}};
-  assert.equal(C.nextLabel(null, 'o', ctx), '10분 뒤');
-  assert.equal(C.nextLabel({reps: 1, step: 0}, 'o', ctx), '1시간 뒤');
-  assert.equal(C.nextLabel({reps: 1, step: 1}, 'o', ctx), '4시간 뒤');
-  assert.equal(C.nextLabel({reps: 1, step: 2}, 'o', ctx), '3일 뒤');
-  assert.equal(C.nextLabel({reps: 5, step: -1, iv: 1, due: '2026-12-13'}, 'o', ctx), '3일 뒤');
-  assert.equal(C.nextLabel(null, 'x', Object.assign({}, ctx, {set: set0({steps: []})})), '바로 다시');
-  assert.equal(C.nextLabel({reps: 5, step: -1, iv: 1, due: '2026-12-13'}, 'x', Object.assign({}, ctx, {drill: 1})), '내일 04:00');
 });

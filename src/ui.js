@@ -3,7 +3,6 @@ import {normSettings} from './core.js';
 import {st} from './store.js';
 
 export const ROM = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ'];
-export const VTXT = {o: '○', t: '△', x: '×'};
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 export const roman = n => 'Ⅹ'.repeat(Math.floor(n / 10)) + ROM[n % 10];

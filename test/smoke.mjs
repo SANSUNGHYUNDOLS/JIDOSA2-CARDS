@@ -28,7 +28,7 @@ await waitFor(p, () => document.querySelector('.it'));
 const items = await p.$$('button.it'); for (const b of items.slice(0, 3)) await b.click();
 await p.screenshot({path: ROOT + '/test/out/s4-ans.png', fullPage: true});
 console.log('bar:', (await text(p, '#bar')).replace(/\s+/g, ' '));
-await p.click('[data-act=grade][data-v=o]');
+await p.click('[data-act=pick][data-i="5"]');
 await sleep(1500);
 const recs = await listDocs(uid, 'rec');
 console.log('rec docs', recs.length);

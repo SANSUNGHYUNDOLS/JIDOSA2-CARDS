@@ -1,11 +1,10 @@
-/* 설정: 계정, 문항 불러오기, 시험·하루, 간격(기본값·묶음 배수·단계), 화면, AI 채점, 백업·복원, 판. */
+/* 설정: 계정, 문항 불러오기, 시험·하루, 화면, AI 채점, 백업·복원, 판. 복습 간격은 카드에서 고른다(2026-12-13). */
 import * as C from './core.js';
 import {st, putApp, importBank, backupObj, summarize, parseBackup, restore, logout} from './store.js';
-import {S, ACT, CHG, esc, roman, app, bar, showTabs, openSheet, closeSheet, ask, toast, pref, $} from './ui.js';
+import {S, ACT, CHG, esc, app, bar, showTabs, openSheet, closeSheet, ask, toast, pref, $} from './ui.js';
 import {now} from './clock.js';
 
 export const VER = typeof __VER__ !== 'undefined' ? __VER__ : 'v-dev';
-const GR = [['grade:S', 'S등급'], ['grade:A', 'A등급'], ['grade:B', 'B등급'], ['grade:C', 'C등급'], ['core:핵심', '핵심'], ['core:심화', '심화'], ['qtype:단답형', '단답'], ['qtype:단답형(빈칸)', '빈칸'], ['qtype:논술형', '논술']];
 
 function saveSet(patch) {
   const raw = Object.assign({}, st.settingsRaw || {}, patch, {at: now()});
@@ -18,7 +17,6 @@ const numIn = (k, v, min, max, step) => `<input type="number" data-chg="set" dat
 export function renderSettings() {
   S.view = 'settings'; showTabs(''); bar().hidden = true;
   const s = S.set, raw = st.settingsRaw || {}, m = st.bankMeta, fs = Number(document.documentElement.dataset.fs || 0), th = pref.get('theme', 'auto');
-  const chs = st.qs ? [...new Map(st.qs.map(q => [q.ch.n, q.ch])).values()] : [];
   const lb = s.lastBackupAt ? new Date(s.lastBackupAt).toLocaleString('ko-KR') : '없음';
   app().innerHTML = `<header class="band top"><div class="wrap"><button class="ghost" data-act="go" data-to="today">← 오늘</button><h1>설정</h1></div></header><main class="wrap">
   <section class="setg"><h2>계정</h2>${fr('로그인', esc(st.email), '<button class="sec sm" data-act="logout">로그아웃</button>')}<p class="note">로그아웃하면 이 기기에 저장된 기록 사본도 지워요(Firebase의 기록은 그대로).</p></section>
@@ -30,15 +28,6 @@ export function renderSettings() {
     ${fr('하루 새 문항 수', '', numIn('newPerDay', s.newPerDay, 0, 100))}
     ${fr('하루가 바뀌는 시각(시)', '밤 12시를 넘겨 공부해도 그날로 셈', numIn('dayStart', s.dayStart, 0, 23))}
     ${fr('앞당겨 낼 시간(분)', '이 안에 돌아올 문항은 기다리지 않고 냄', numIn('aheadMin', s.aheadMin, 0, 60))}</section>
-  <section class="setg"><h2>복습 간격 기본값</h2>
-    ${fr('○ 첫 간격(일)', '', numIn('base.o1', s.base.o1, 1, 60))}${fr('○ 늘리는 배수', '앞 간격 × 배수', numIn('base.oMul', s.base.oMul, 1, 6, 0.1))}
-    ${fr('△ 첫 간격(일)', '', numIn('base.t1', s.base.t1, 1, 30))}${fr('△ 늘리는 배수', '', numIn('base.tMul', s.base.tMul, 1, 4, 0.1))}</section>
-  <section class="setg"><h2>묶음별 간격 배수</h2><p class="note">맞는 배수를 모두 곱해요(0.3~3). 1보다 작으면 더 자주, 크면 덜 자주 나와요. 비우면 1.</p>
-    ${GR.map(([k, l]) => fr(l, '', `<input type="number" data-chg="mul" data-k="${esc(k)}" min="0.3" max="3" step="0.1" value="${esc(raw.mul?.[k] ?? '')}" placeholder="1" aria-label="${esc(l)} 배수">`)).join('')}
-    <details><summary class="lnk">장별 배수</summary>${chs.map(c => fr(roman(c.n) + ' ' + esc(c.title), '', `<input type="number" data-chg="mul" data-k="ch:${c.n}" min="0.3" max="3" step="0.1" value="${esc(raw.mul?.['ch:' + c.n] ?? '')}" placeholder="1" aria-label="${c.n}장 배수">`)).join('')}</details></section>
-  <section class="setg"><h2>같은 날 반복 단계(분)</h2><p class="note">새 문항과 ×를 받은 문항을 그날 이 간격으로 다시 내요. 쉼표로 나눠 적고, 비우면 같은 날 반복 없이 바로 날 단위로 가요.</p>
-    ${fr('전체', '기본 10, 60, 240', `<input type="text" inputmode="numeric" data-chg="steps" value="${esc(s.steps.join(', '))}" aria-label="전체 단계">`)}
-    ${GR.map(([k, l]) => fr(l + '만', '', `<input type="text" inputmode="numeric" data-chg="stepsBy" data-k="${esc(k)}" value="${esc((s.stepsBy[k] || []).join(', '))}" placeholder="전체 따름" aria-label="${esc(l)} 단계">`)).join('')}</section>
   <section class="setg"><h2>화면(이 기기)</h2>
     ${fr('글자 크기', '', `<div class="seg s3" style="margin:0">${['작게', '보통', '크게'].map((t, i) => `<button data-act="fsSet" data-v="${i}" class="${fs === i ? 'on' : ''}">${t}</button>`).join('')}</div>`).replace('class="fr"', 'class="fr w"')}
     ${fr('밝기', '', `<div class="seg s3" style="margin:0">${[['auto', '기기 따름'], ['light', '밝게'], ['dark', '어둡게']].map(([k, t]) => `<button data-act="theme" data-v="${k}" class="${th === k ? 'on' : ''}">${t}</button>`).join('')}</div>`).replace('class="fr"', 'class="fr w"')}
@@ -57,19 +46,10 @@ export function renderSettings() {
 CHG.set = el => {
   const k = el.dataset.k, v = el.type === 'number' ? Number(el.value) : el.value;
   if (el.type === 'number' && !Number.isFinite(v)) return;
-  if (k.startsWith('base.')) saveSet({base: Object.assign({}, st.settingsRaw?.base || C.DEF.base, {[k.slice(5)]: v})});
-  else if (k === 'examDate') { if (/^\d{4}-\d{2}-\d{2}$/.test(v)) saveSet({examDate: v}); }
+  if (k === 'examDate') { if (/^\d{4}-\d{2}-\d{2}$/.test(v)) saveSet({examDate: v}); }
   else saveSet({[k]: v});
   toast('저장했어요.', 1500);
 };
-CHG.mul = el => {
-  const mul = Object.assign({}, st.settingsRaw?.mul || {}), v = Number(el.value);
-  if (el.value === '' || !(v > 0) || v === 1) delete mul[el.dataset.k]; else mul[el.dataset.k] = Math.min(3, Math.max(0.3, v));
-  saveSet({mul}); toast('저장했어요.', 1500);
-};
-const parseSteps = t => t.split(/[,\s]+/).map(Number).filter(x => x > 0 && x <= 1440).slice(0, 8);
-CHG.steps = el => { saveSet({steps: el.value.trim() ? parseSteps(el.value) : []}); toast(el.value.trim() ? '저장했어요.' : '같은 날 반복 없이 날 단위로만 내요.', 2000); };
-CHG.stepsBy = el => { const sb = Object.assign({}, st.settingsRaw?.stepsBy || {}), L = parseSteps(el.value); if (L.length) sb[el.dataset.k] = L; else delete sb[el.dataset.k]; saveSet({stepsBy: sb}); toast('저장했어요.', 1500); };
 CHG.aiKey = el => { saveSet({aiKey: el.value.trim()}); toast(el.value.trim() ? 'API 키를 저장했어요.' : 'API 키를 지웠어요.', 2000); renderSettings(); };
 ACT.aiShow = () => { const i = $('#aikey'); if (i) i.type = i.type === 'password' ? 'text' : 'password'; };
 ACT.aiDel = () => ask('API 키 지우기', '<p>Gemini API 키를 지울까요? AI 채점 단추가 사라져요.</p>', '지우기', () => { saveSet({aiKey: ''}); renderSettings(); });

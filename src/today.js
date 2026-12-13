@@ -1,7 +1,7 @@
 /* 오늘 화면: 남은 날, 오늘 할 것, 반복 묶음, 밀린 복습 나누기, 백업 알림, 회독 현황, 약한 장. */
 import * as C from './core.js';
 import {st, putDoc, delApp, allReady} from './store.js';
-import {S, ACT, esc, roman, VTXT, app, bar, showTabs, openSheet, closeSheet, ask, toast, qsReady, $} from './ui.js';
+import {S, ACT, esc, roman, app, bar, showTabs, openSheet, closeSheet, ask, toast, qsReady, $} from './ui.js';
 import {now} from './clock.js';
 import {startToday, startDrill} from './card.js';
 
@@ -51,16 +51,17 @@ function noticeBox(t, td, n) {
   return out.join('');
 }
 function roundsHtml() {
-  const rows = [0, 1, 2].map(i => { const c = {o: 0, t: 0, x: 0}; for (const q of st.qs) { const r3 = C.r3Of(st.recs[q.key]); if (r3[i]) c[r3[i].v]++; } return c; });
+  const K = ['now', 'tmr', 'later'];
+  const rows = [0, 1, 2].map(i => { const c = {now: 0, tmr: 0, later: 0}; for (const q of st.qs) { const k = C.bucketOf(C.pOf(C.r3Of(st.recs[q.key])[i])); if (k) c[k]++; } return c; });
   const tot = st.qs.length;
-  return `<h2>1·2·3회독 현황</h2><table class="rt"><thead><tr><th>회독</th><th>○</th><th>△</th><th>×</th><th>합계</th></tr></thead><tbody>${rows.map((c, i) => `<tr><td>${i + 1}회독</td><td class="o">${c.o}</td><td class="t">${c.t}</td><td class="x">${c.x}</td><td>${c.o + c.t + c.x}/${tot}</td></tr>`).join('')}</tbody></table>`;
+  return `<h2>1·2·3회독 현황</h2><p class="note">회독마다 그날 처음 고른 시간으로 셌어요.</p><table class="rt"><thead><tr><th>회독</th>${K.map(k => `<th>${C.BUCKET[k]}</th>`).join('')}<th>합계</th></tr></thead><tbody>${rows.map((c, i) => `<tr><td>${i + 1}회독</td>${K.map(k => `<td class="b-${k}">${c[k]}</td>`).join('')}<td>${c.now + c.tmr + c.later}/${tot}</td></tr>`).join('')}</tbody></table>`;
 }
 function weakHtml() {
   const by = {};
-  for (const q of st.qs) { const b = by[q.ch.n] || (by[q.ch.n] = {ch: q.ch, n: 0, done: 0, sc: 0}); b.n++; const r = st.recs[q.key]; if (!C.isNewRec(r)) { b.done++; b.sc += r.v === 'o' ? 1 : r.v === 't' ? 0.5 : 0; } }
+  for (const q of st.qs) { const b = by[q.ch.n] || (by[q.ch.n] = {ch: q.ch, n: 0, done: 0, sc: 0}); b.n++; const r = st.recs[q.key]; if (!C.isNewRec(r)) { b.done++; b.sc += {tmr: 0.5, later: 1}[C.bucketOf(C.dayFirstPick(r))] || 0; } }
   const L = Object.values(by).filter(b => b.done).map(b => Object.assign(b, {p: b.sc / b.n})).sort((a, b) => a.p - b.p).slice(0, 3);
   if (!L.length) return '';
-  return `<h2>약한 장</h2><p class="note">장 안 모든 문항의 마지막 판정으로 셌어요(○ 1, △ 0.5, 안 푼 문항 0).</p><ul class="list weak">${L.map(b => `<li><div><b>${roman(b.ch.n)} ${esc(b.ch.title)}</b><div class="bar2"><span style="width:${Math.round(b.p * 100)}%"></span></div><small class="du">${Math.round(b.p * 100)}% · 푼 문항 ${b.done}/${b.n}</small></div><button class="sec sm" data-act="pickCh" data-ch="${b.ch.n}">골라 보기</button></li>`).join('')}</ul>`;
+  return `<h2>약한 장</h2><p class="note">장 안 모든 문항을 마지막으로 공부한 날 처음 고른 시간으로 셌어요(그 뒤 1, 내일 0.5, 오늘 다시·안 푼 문항 0).</p><ul class="list weak">${L.map(b => `<li><div><b>${roman(b.ch.n)} ${esc(b.ch.title)}</b><div class="bar2"><span style="width:${Math.round(b.p * 100)}%"></span></div><small class="du">${Math.round(b.p * 100)}% · 푼 문항 ${b.done}/${b.n}</small></div><button class="sec sm" data-act="pickCh" data-ch="${b.ch.n}">골라 보기</button></li>`).join('')}</ul>`;
 }
 
 ACT.start = () => { if (S.sess?.kind === 'today' && S.card) { location.hash = '#card'; return; } startToday(); };

@@ -34,12 +34,15 @@ async function importBank(page) {
 }
 const today = page => J(page, () => window.__jd.C.dayOf(window.CLAUDE_STUB_NOW(), window.__jd.S.set.dayStart));
 const rec = (page, k) => J(page, k => window.__jd.st.recs[k] || null, k);
+/** 정답 아래 시간 단추(키보드 1~7과 같은 순서). */
+const PL = ['10분', '30분', '1시간', '4시간', '1일', '3일', '5일'];
+const pickSel = l => { const i = PL.indexOf(l); if (i < 0) throw new Error('시간 단추 없음 ' + l); return `[data-act=pick][data-i="${i}"]`; };
 /** 고정된 아래 막대에 가리지 않게 가운데로 옮긴 뒤 누른다(사람이 화면을 올려 누르는 것과 같음). */
 async function tap(page, x) { const h = typeof x === 'string' ? await page.waitForSelector(x) : x; await h.evaluate(e => e.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'})); await h.click(); }
 /** 오늘 화면처럼 데이터가 오면 다시 그려지는 곳의 단추: 다시 그려져 떨어지면 잠깐 뒤 다시 누른다. */
 async function press(page, sel) { for (let i = 0; ; i++) { try { await (await page.waitForSelector(sel)).click(); return; } catch (e) { if (i > 5 || !/detached|not clickable/.test(e.message)) throw e; await sleep(150); } } }
 async function open(page, key) { await J(page, k => window.__jd.card.openOne(k), key); await waitFor(page, k => window.__jd.S.card?.key === k, key); await cardReady(page); }
-/** 정답을 열고 각 물음에서 n개(또는 'all')를 체크한 뒤 판정 v를 누른다. */
+/** 정답을 열고 각 물음에서 n개(또는 'all')를 체크한 뒤 시간 단추 v(예: '10분', '1일')를 누른다. */
 async function solve(page, key, v, n = 'all', opt = {}) {
   await open(page, key);
   const subs = await J(page, k => window.__jd.st.qmap[k].subs.length, key);
@@ -54,7 +57,7 @@ async function solve(page, key, v, n = 'all', opt = {}) {
     if (si < subs - 1) { await page.click('[data-act=nx]'); await waitFor(page, s => window.__jd.S.card.si === s && !window.__jd.S.card.revealed, si + 1); }
   }
   const before = (await rec(page, key))?.reps || 0;
-  if (v) { await page.click(`[data-act=grade][data-v=${v}]`); await waitFor(page, ([k, b]) => (window.__jd.st.recs[k]?.reps || 0) > b, [key, before]); }
+  if (v) { await page.click(pickSel(v)); await waitFor(page, ([k, b]) => (window.__jd.st.recs[k]?.reps || 0) > b, [key, before]); }
 }
 /** 화면 밖으로 나간 요소(가로 스크롤 상자 안은 뺌). body가 overflow-x:clip이라 scrollWidth만으로는 못 잡는다. */
 const overflow = page => J(page, () => {
@@ -67,6 +70,7 @@ const overflow = page => J(page, () => {
   }
   return out.slice(0, 5);
 });
+const C0 = r => !r || !r.reps; // 아직 새 문항(reps 없음)
 const canon = o => Array.isArray(o) ? o.map(canon) : (o && typeof o === 'object') ? Object.fromEntries(Object.keys(o).sort().map(k => [k, canon(o[k])])) : o;
 const advance = (page, min) => J(page, m => { localStorage.setItem('jd.testOffset', String(Number(localStorage.getItem('jd.testOffset') || 0) + m * 60000)); }, min);
 
@@ -120,11 +124,11 @@ await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답�
   return '물음 화면 ' + bad.n + '개 확인';
 });
 
-await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 판정하면 저장되고 새로 고쳐도 남음', async () => {
-  await solve(pA, qDan.key, 'o');
-  await solve(pA, qCom.key, 't', 1);
-  await solve(pA, qBlank.key, 'o', 'all', {peek: true});
-  await solve(pA, qEssay.key, 'x', 1);
+await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 시간을 고르면 저장되고 새로 고쳐도 남음', async () => {
+  await solve(pA, qDan.key, '3일');
+  await solve(pA, qCom.key, '1일', 1);
+  await solve(pA, qBlank.key, '5일', 'all', {peek: true});
+  await solve(pA, qEssay.key, '10분', 1);
   await sleep(1500);
   const docs = (await listDocs(UID, 'rec')).map(docObj);
   for (const q of [qDan, qCom, qBlank, qEssay]) assert(docs.some(d => d.key === q.key && d.reps === 1), q.no + ' 저장 안 됨');
@@ -137,7 +141,7 @@ await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 판정하면 �
 });
 
 const B = await device('B', {width: 800}), pB = await newPage(B, errs, 'B');
-await step('4. 가상 기기 B: 판정·메모·답안이 다른 기기에 나타남', async () => {
+await step('4. 가상 기기 B: 기록·메모·답안이 다른 기기에 나타남', async () => {
   await login(pB, 'me@test.kr', 'pw123456');
   await bankReady(pB);
   await waitFor(pB, k => window.__jd.st.recs[k]?.reps === 1, qDan.key);
@@ -156,7 +160,7 @@ await step('4. 가상 기기 B: 판정·메모·답안이 다른 기기에 나�
   const first = await pB.$('.mytx button.mk'); await tap(pB, first); await tap(pB, first); // 없음/o → x → q
   const cls = await J(pB, () => document.querySelector('.mytx button.mk').className);
   assert(/ q$/.test(cls), '손 고치기 ' + cls);
-  await pB.click('[data-act=grade][data-v=t]');
+  await pB.click(pickSel('1일'));
   await waitFor(pA, k => (window.__jd.st.ans[k]?.list || []).length === 1, qBlank.key, 15000);
   const a = await J(pA, k => window.__jd.st.ans[k].list[0], qBlank.key);
   assert(a.marks.some(m => m[2] === 'q') && a.marks.some(m => m[2] === 'x'), '저장된 표시 ' + JSON.stringify(a.marks));
@@ -164,9 +168,9 @@ await step('4. 가상 기기 B: 판정·메모·답안이 다른 기기에 나�
 });
 
 const qOff = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
-await step('5. 한쪽을 오프라인으로 두고 판정한 뒤 다시 연결하면 다른 쪽에 반영', async () => {
+await step('5. 한쪽을 오프라인으로 두고 시간을 고른 뒤 다시 연결하면 다른 쪽에 반영', async () => {
   await pA.setOfflineMode(true); await sleep(800);
-  await solve(pA, qOff.key, 'x', 0);
+  await solve(pA, qOff.key, '10분', 0);
   await sleep(500);
   const strip = await text(pA, '#net');
   assert(/오프라인/.test(strip) && /올릴 것/.test(strip), '띠 ' + strip);
@@ -226,44 +230,52 @@ await step('7. 폭 360·700·1280에서 가로 스크롤 없음, 배치 바뀜, 
   return notes.join(', ') + ', 어두운 화면 대비 ' + cr.toFixed(1) + ':1';
 });
 
-await step('8. 묶음 배수·문항 배수·간격 고정·잠시 쉬기·날짜 바꾸기·밀린 복습 나누기가 규칙대로 due를 만듦', async () => {
+await step('8. 시간 단추(좁으면 두 줄·넓으면 한 줄)·더보기(1주·직접 넣기)·잠시 쉬기·밀린 복습 나누기, 설정·일정 창에 간격 칸 없음', async () => {
   const td = await today(pA), add = (d, n) => J(pA, ([d, n]) => window.__jd.C.addDays(d, n), [d, n]);
-  // 묶음 배수: 설정 화면에서 S등급 0.7
-  await go(pA, '#settings'); await pA.waitForSelector('[data-chg=mul][data-k="grade:S"]');
-  await pA.type('[data-chg=mul][data-k="grade:S"]', '0.7'); await J(pA, () => document.activeElement.blur());
-  await waitFor(pA, () => window.__jd.S.set.mul['grade:S'] === 0.7);
-  const S1 = take(q => q.grade === 'S' && q.kind !== '공통' && q.subs.length === 1), S2 = take(q => q.grade === 'S' && q.kind !== '공통' && q.subs.length === 1);
-  const A1 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1), A2 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1);
-  const seed = (k, no, o) => J(pA, ([k, no, o]) => window.__jd.store.putDoc('rec', k, Object.assign({key: k, no, reps: 3, step: -1, at: window.CLAUDE_STUB_NOW(), hist: [{d: '2026-12-01', v: 'o'}]}, o)), [k, no, o]);
-  for (const q of [S1, S2, A1, A2]) await seed(q.key, q.no, {iv: 2, due: td, v: 'o'});
-  await solve(pA, S1.key, 'o');
-  let r = await rec(pA, S1.key); assert(r.iv === 4 && r.due === await add(td, 4), 'S등급 0.7: ' + r.iv);
-  CALC.push(`묶음 배수 S등급 0.7: 앞 간격 2일 × 2.5 × 0.7 = 3.5 → 4일, due ${r.due}`);
-  // 문항 배수 2 (일정 창)
-  await open(pA, S2.key); await pA.click('[data-act=sched]'); await pA.waitForSelector('#smul'); await pA.type('#smul', '2'); await pA.click('[data-act=schSave]');
-  await waitFor(pA, k => window.__jd.st.recs[k]?.ivMul === 2, S2.key);
-  await solve(pA, S2.key, 'o');
-  r = await rec(pA, S2.key); assert(r.iv === 7, '문항 배수 2: ' + r.iv);
-  CALC.push(`문항 배수 2 + S등급 0.7: 2일 × 2.5 × 1.4 = 7일, due ${r.due}`);
-  // 간격 고정 5일
-  await open(pA, A1.key); await pA.click('[data-act=sched]'); await pA.waitForSelector('#sfix'); await pA.type('#sfix', '5'); await pA.click('[data-act=schSave]');
-  await waitFor(pA, k => window.__jd.st.recs[k]?.fixIv === 5, A1.key);
-  await solve(pA, A1.key, 't', 1);
-  r = await rec(pA, A1.key); assert(r.iv === 5 && r.due === await add(td, 5), '간격 고정: ' + r.iv);
-  CALC.push(`간격 고정 5일: △여도 5일, due ${r.due}`);
-  // 잠시 쉬기
-  await open(pA, A2.key); await pA.click('[data-act=sched]'); await press(pA, '[data-act=schP][data-v="1"]'); await pA.click('[data-act=schSave]');
+  await go(pA, '#settings'); await pA.waitForSelector('[data-act=bankPick]');
+  assert(!(await pA.$('[data-chg=mul],[data-chg=steps],[data-chg=stepsBy]')) && !/복습 간격 기본값|같은 날 반복 단계/.test(await J(pA, () => document.body.textContent)), '설정에 간격 칸이 남음');
+  // 남은 설정은 그대로 저장됨(11번 백업·복원에서 설정 문서도 견줌)
+  await J(pA, () => { const el = document.querySelector('[data-chg=set][data-k=newPerDay]'); el.value = '12'; el.dispatchEvent(new Event('change', {bubbles: true})); });
+  await waitFor(pA, () => window.__jd.S.set.newPerDay === 12);
+  const one = () => take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+  const D1 = one(), D2 = one(), D3 = one(), A2 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1);
+  // 360px: 위 줄 1일·3일·5일·더보기, 아래(엄지 쪽) 줄 10분·30분·1시간·4시간 / 700px: 한 줄
+  await solve(pA, D1.key, null);
+  for (const w of [360, 700]) {
+    await pA.setViewport({width: w, height: 900}); await sleep(250);
+    const L = await J(pA, () => [...document.querySelectorAll('#bar .tbtn')].map(b => ({t: b.textContent, y: Math.round(b.getBoundingClientRect().top)})));
+    const y = t => L.find(x => x.t === t).y;
+    if (w === 360) assert(y('10분') > y('1일') && y('10분') === y('4시간') && y('1일') === y('더보기'), '360px 두 줄 아님 ' + JSON.stringify(L));
+    else assert(new Set(L.map(x => x.y)).size === 1, '700px 한 줄 아님 ' + JSON.stringify(L));
+    assert(!/[○△×]/.test(await J(pA, () => document.getElementById('bar').textContent)), w + 'px 아래 막대에 ○△×가 보임');
+    const ov = await overflow(pA); assert(!ov.length, w + 'px 화면 밖 ' + ov.join(', '));
+    await pA.screenshot({path: OUT + `/e8-bar-${w}.png`});
+  }
+  await pA.setViewport({width: 412, height: 900}); await sleep(200);
+  await pA.click(pickSel('3일')); await waitFor(pA, k => window.__jd.st.recs[k]?.reps === 1, D1.key);
+  let r = await rec(pA, D1.key);
+  assert(r.due === await add(td, 3) && r.iv === 3 && r.step === -1 && r.p === 4320 && r.v === undefined, '3일 ' + JSON.stringify([r.due, r.iv, r.step, r.p, r.v]));
+  CALC.push(`3일 단추: step -1, iv 3, due ${r.due}(하루 시작 시각부터), ○△× 칸 없음`);
+  await solve(pA, D2.key, null); await pA.click('[data-act=moreSheet]'); await press(pA, '[data-act=pickDay][data-day="7"]');
+  await waitFor(pA, k => window.__jd.st.recs[k]?.reps === 1, D2.key);
+  r = await rec(pA, D2.key); assert(r.due === await add(td, 7) && r.p === 10080, '1주 ' + r.due);
+  CALC.push(`더보기 1주: due ${r.due}`);
+  await solve(pA, D3.key, null); await pA.click('[data-act=moreSheet]'); await pA.waitForSelector('#dnum');
+  await J(pA, () => { document.querySelector('#dnum').value = '90'; document.querySelector('#dunit').value = 'min'; }); await pA.click('[data-act=pickNum]');
+  await waitFor(pA, k => window.__jd.st.recs[k]?.reps === 1, D3.key);
+  r = await rec(pA, D3.key); const t0 = await J(pA, () => window.CLAUDE_STUB_NOW());
+  assert(r.step === 0 && Math.abs(r.dueAt - t0 - 90 * 60000) < 5000, '직접 90분 ' + JSON.stringify([r.step, r.dueAt - t0]));
+  CALC.push('더보기 직접 넣기 90분: step 0, 90분 뒤');
+  // 잠시 쉬기(이 문항 일정 창에는 잠시 쉬기만 남음)
+  const seed = (k, no, o) => J(pA, ([k, no, o]) => window.__jd.store.putDoc('rec', k, Object.assign({key: k, no, reps: 3, step: -1, at: window.CLAUDE_STUB_NOW(), hist: [{d: '2026-12-01', p: 4320}]}, o)), [k, no, o]);
+  await seed(A2.key, A2.no, {iv: 2, due: td});
+  await open(pA, A2.key); await pA.click('[data-act=sched]'); await pA.waitForSelector('[data-act=schP]');
+  assert(!(await pA.$('#sfix,#smul,#sstep')), '일정 창에 간격 칸이 남음');
+  await press(pA, '[data-act=schP][data-v="1"]'); await pA.click('[data-act=schSave]');
   await waitFor(pA, k => window.__jd.st.recs[k]?.pause === true, A2.key);
   const inToday = await J(pA, k => { const {C, st, S} = window.__jd, t = C.buildToday(st.qs, st.recs, S.set, window.CLAUDE_STUB_NOW(), st.drill); return [...t.stepDue, ...t.dayDue, ...t.news, ...t.ahead].some(q => q.key === k); }, A2.key);
   assert(!inToday, '쉬는 문항이 오늘 할 것에 있음');
   CALC.push('잠시 쉬기: due가 오늘인 문항이 오늘 할 것에서 빠짐');
-  // 날짜 바꾸기: 3일
-  const D1 = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
-  await solve(pA, D1.key, null);
-  await pA.click('[data-act=dateSheet]'); await press(pA, '[data-act=dateDay][data-day="3"]');
-  await waitFor(pA, k => window.__jd.st.recs[k]?.reps === 1, D1.key);
-  r = await rec(pA, D1.key); assert(r.due === await add(td, 3) && r.iv === 3 && r.step === -1 && r.hist[0].manual === true, '날짜 바꾸기 ' + JSON.stringify([r.due, r.iv, r.step]));
-  CALC.push(`날짜 바꾸기 3일(새 문항): step -1, iv 3, due ${r.due}, hist manual true`);
   // 밀린 복습 나누기: due가 지난 6문항 → 3일
   const ov = []; for (let i = 0; i < 6; i++) ov.push(take(q => q.kind !== '공통'));
   for (let i = 0; i < 6; i++) await seed(ov[i].key, ov[i].no, {iv: 3, due: '2026-12-0' + (i + 1)});
@@ -385,47 +397,50 @@ await step('13. 데이터는 글자로만 들어가고(innerHTML에 그대로 �
   return '문서 ' + Object.keys(after).length + '개의 updateTime이 그대로';
 });
 
-await step('14. 시험 시계: 새 문항 10분·1시간·4시간 뒤 다시, 마지막 ○에서 3일 뒤, ×면 10분부터, 반복 묶음 회차와 마지막 판정', async () => {
+await step('14. 시험 시계: 고른 시간(10분·30분·1시간·4시간) 뒤에 다시 나옴, 1일은 내일 하루 시작부터, 반복 묶음은 마지막 회차에서 시간', async () => {
   const log = [];
   const due = k => J(pA, k => { const {C, st, S} = window.__jd, t = C.buildToday(st.qs, st.recs, S.set, window.CLAUDE_STUB_NOW(), st.drill); return {step: t.stepDue.some(q => q.key === k), ahead: t.ahead.some(q => q.key === k)}; }, k);
-  const N1 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1), N2 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1);
-  await solve(pA, N1.key, 'o');
-  let r = await rec(pA, N1.key); assert(r.step === 0, '첫 판정 step ' + r.step);
-  for (const [min, nextStep] of [[10, 1], [60, 2], [240, -1]]) {
-    await advance(pA, min - 1); assert(!(await due(N1.key)).step, min + '분 전에 나옴');
-    await advance(pA, 1); assert((await due(N1.key)).step, min + '분 뒤에 안 나옴');
-    await solve(pA, N1.key, 'o');
-    r = await rec(pA, N1.key); assert(r.step === nextStep, min + '분 뒤 ○ → step ' + r.step);
-    log.push(min + '분 뒤 다시 나옴 → ○ → step ' + r.step);
+  const N1 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1);
+  let prev = '10분'; await solve(pA, N1.key, prev, 0);
+  let r = await rec(pA, N1.key); assert(r.step === 0 && r.p === 10, '첫 10분 ' + JSON.stringify([r.step, r.p]));
+  for (const [min, next] of [[10, '30분'], [30, '1시간'], [60, '4시간'], [240, '1일']]) {
+    await advance(pA, min - 1); assert(!(await due(N1.key)).step, prev + ' 전에 나옴');
+    await advance(pA, 1); assert((await due(N1.key)).step, prev + ' 뒤에 안 나옴');
+    await solve(pA, N1.key, next, 0);
+    log.push(prev + ' 뒤 다시 나옴 → ' + next);
+    prev = next;
   }
-  const td = await today(pA);
-  assert(r.iv === 3 && r.due === await J(pA, d => window.__jd.C.addDays(d, 3), td), '졸업 ' + r.iv + ' ' + r.due);
-  log.push('마지막 ○ → 3일 뒤 ' + r.due);
-  await solve(pA, N2.key, 't', 1); await advance(pA, 10);
-  await solve(pA, N2.key, 'x', 0); r = await rec(pA, N2.key);
-  assert(r.step === 0 && Math.abs(r.dueAt - (await J(pA, () => window.CLAUDE_STUB_NOW())) - 600000) < 5000, '× → 10분부터 ' + r.step);
-  log.push('× → step 0, 10분 뒤');
-  // 오늘 반복 묶음: 2문항, 2회, 60분
+  r = await rec(pA, N1.key); const td = await today(pA);
+  const ds0 = await J(pA, d => window.__jd.C.dayStartMs(d, window.__jd.S.set.dayStart), r.due);
+  assert(r.step === -1 && r.iv === 1 && r.due === await J(pA, d => window.__jd.C.addDays(d, 1), td) && r.dueAt === ds0, '1일 ' + JSON.stringify([r.step, r.iv, r.due]));
+  assert(r.r3[0].p === 10 && r.hist.length === 5 && r.hist.every(h => !('v' in h)), 'r3·hist ' + JSON.stringify([r.r3, r.hist.length]));
+  log.push('1일 → 내일 ' + r.due + ' 하루 시작부터, 1회독 칸은 그날 처음 고른 10분');
+  // 오늘 반복 묶음: 2문항, 2회, 60분 → 1회차는 '다음'만(일정 그대로), 2회차에서 시간
   const M1 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1), M2 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1);
   await J(pA, ks => { const n = window.CLAUDE_STUB_NOW(), {C, S, store} = window.__jd; return store.putApp('drill', {day: C.dayOf(n, S.set.dayStart), keys: ks, rounds: 2, gapMin: 60, round: 1, done: [], nextAt: n, at: n}); }, [M1.key, M2.key]);
   await go(pA, '#today'); await press(pA, '[data-act=drillGo]');
-  const drillCard = async (v, n) => { await cardReady(pA); const k = await J(pA, () => window.__jd.S.card.key); await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans'); const its = await pA.$$('.ans button.it'); for (const b of its.slice(0, n === 'all' ? its.length : n)) await tap(pA, b); const b0 = (await rec(pA, k))?.reps || 0; await pA.click(`[data-act=grade][data-v=${v}]`); await waitFor(pA, ([k, b]) => (window.__jd.st.recs[k]?.reps || 0) > b, [k, b0]); return k; };
-  assert(await drillCard('o', 'all') === M1.key, '1회차 순서');
-  assert(await drillCard('x', 0) === M2.key, '1회차 순서 2');
+  const drillCard = async (v, n) => {
+    await cardReady(pA); const k = await J(pA, () => window.__jd.S.card.key);
+    await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+    const its = await pA.$$('.ans button.it'); for (const b of its.slice(0, n === 'all' ? its.length : n)) await tap(pA, b);
+    const b0 = ((await rec(pA, k))?.hist || []).length;
+    if (v) await pA.click(pickSel(v)); else { assert(!(await pA.$('#bar [data-act=pick]')), '1회차에 시간 단추가 보임'); await pA.click('[data-act=drillNext]'); }
+    await waitFor(pA, ([k, b]) => (window.__jd.st.recs[k]?.hist || []).length > b, [k, b0]); return k;
+  };
+  assert(await drillCard(null, 'all') === M1.key, '1회차 순서');
+  assert(await drillCard(null, 0) === M2.key, '1회차 순서 2');
+  assert(C0(await rec(pA, M1.key)), 'M1 1회차 뒤 새 문항 그대로가 아님');
   await waitFor(pA, () => /2회차는 \d{1,2}:\d\d부터/.test(document.body.textContent));
   await go(pA, '#today'); await waitFor(pA, () => /2회차 \d{1,2}:\d\d부터/.test(document.body.textContent));
-  const boxNow = await J(pA, () => ({m: (document.body.textContent.match(/2회차 \d{1,2}:\d\d부터/) || [''])[0], view: window.__jd.S.view, hash: location.hash, drill: JSON.stringify(window.__jd.st.drill), btns: [...document.querySelectorAll('.box button')].map(b => b.textContent).join(' / '), t: window.CLAUDE_STUB_NOW()}));
-  if (!boxNow.m) console.log('묶음 상자 바뀜', boxNow);
-  await waitFor(pA, () => /2회차 \d{1,2}:\d\d부터/.test(document.body.textContent));
   log.push('1회차 끝 → 오늘 화면 "' + (await J(pA, () => (document.body.textContent.match(/2회차 \d{1,2}:\d\d부터/) || [''])[0])) + '"');
   await advance(pA, 61); await J(pA, () => window.__jd.render());
   await press(pA, '[data-act=drillGo]');
-  await drillCard('t', 1); await drillCard('o', 'all');
+  await drillCard('1일', 1); await drillCard('3일', 'all');
   await waitFor(pA, () => !window.__jd.st.drill);
   const r1 = await rec(pA, M1.key), r2 = await rec(pA, M2.key), td2 = await today(pA);
-  assert(r1.iv === 1 && r1.step === -1 && r1.hist.map(h => h.drill).join() === '1,2', 'M1 ' + JSON.stringify([r1.iv, r1.step, r1.hist.map(h => h.drill)]));
+  assert(r1.iv === 1 && r1.step === -1 && r1.reps === 1 && r1.hist.map(h => h.drill).join() === '1,2', 'M1 ' + JSON.stringify([r1.iv, r1.step, r1.reps, r1.hist.map(h => h.drill)]));
   assert(r2.iv === 3 && r2.step === -1 && r2.due === await J(pA, d => window.__jd.C.addDays(d, 3), td2), 'M2 ' + JSON.stringify([r2.iv, r2.step, r2.due]));
-  log.push('반복 묶음 2회 끝: 마지막 △ → 1일 뒤, 마지막 ○ → 3일 뒤, 묶음 문서 지움');
+  log.push('반복 묶음 2회: 1회차는 다음만(새 문항 그대로), 2회차 1일 → 내일, 3일 → 3일 뒤, 묶음 문서 지움');
   CALC.push(...log);
   return log.join(' / ');
 });
