@@ -1,0 +1,23 @@
+{
+  "name": "jidosa2-cards",
+  "version": "1.0.0",
+  "description": "산업안전지도사 2차 개인 암기 카드(PWA)",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "TZ=Asia/Seoul node --test test/core.test.mjs",
+    "e2e": "node tools/build.mjs && node test/e2e.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.0"
+  },
+  "devDependencies": {
+    "firebase-tools": "^15.39.0",
+    "puppeteer-core": "^23.11.1"
+  },
+  "type": "module",
+  "private": true
+}

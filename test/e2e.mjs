@@ -1,0 +1,441 @@
+// 1차 판 통과 기준 자동 시험(개발 규격 7장). Firebase 에뮬레이터를 먼저 띄운다:
+//   npx firebase emulators:start --only auth,firestore --project demo-jidosa2
+// 그다음: node tools/build.mjs && node test/e2e.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import {serve, resetEmu, makeUser, device, newPage, sleep, waitFor, text, BASIC, ROOT, listDocs, docObj} from './lib.mjs';
+
+const OUT = path.join(ROOT, 'test/out'), URL0 = 'http://127.0.0.1:5173/';
+const errs = [], R = [], CALC = [];
+const assert = (c, m) => { if (!c) throw new Error(m); };
+async function step(name, fn) {
+  const t0 = Date.now();
+  try { const note = await fn(); R.push({name, ok: true, note: note || ''}); console.log('통과', name, note || '', (Date.now() - t0) + 'ms'); }
+  catch (e) { R.push({name, ok: false, note: String(e?.message || e).slice(0, 500)}); console.log('실패', name, e); if (SHOT) { await SHOT.screenshot({path: OUT + '/fail-' + R.length + '.png'}).catch(() => {}); console.log('화면', await SHOT.evaluate(() => ({hash: location.hash, view: window.__jd?.S.view, sheet: window.__jd?.S.sheet, card: window.__jd?.S.card?.key, memoBtns: [...document.querySelectorAll('[data-act=memo]')].map(b => JSON.stringify(b.getBoundingClientRect())), top: document.elementFromPoint(380, 30)?.outerHTML.slice(0, 200)})).catch(() => '')); } }
+}
+let SHOT = null;
+const cardReady = page => waitFor(page, () => window.__jd.S.view === 'card' && window.__jd.S.card && !window.__jd.S.card.revealed && document.querySelector('.stem') && !document.getElementById('bar').hidden && document.querySelector('#bar [data-act=rev]'));
+const J = (page, fn, ...a) => page.evaluate(fn, ...a);
+const go = (page, h) => J(page, h => { location.hash = h; }, h);
+async function login(page, email, pw) {
+  await page.goto(URL0, {waitUntil: 'load'});
+  await waitFor(page, () => document.querySelector('#lform'));
+  await page.type('#lem', email); await page.type('#lpw', pw);
+  await page.click('#lform button');
+  await waitFor(page, () => window.__jd?.st.user && window.__jd.store.allReady(), null, 20000);
+}
+const bankReady = page => waitFor(page, () => window.__jd?.st.qs?.length === 270, null, 40000);
+async function importBank(page) {
+  await go(page, '#settings');
+  await waitFor(page, () => document.querySelector('[data-act=bankPick]'));
+  const [fc] = await Promise.all([page.waitForFileChooser(), page.click('[data-act=bankPick]')]);
+  await fc.accept([BASIC]);
+  await bankReady(page);
+}
+const today = page => J(page, () => window.__jd.C.dayOf(window.CLAUDE_STUB_NOW(), window.__jd.S.set.dayStart));
+const rec = (page, k) => J(page, k => window.__jd.st.recs[k] || null, k);
+/** 고정된 아래 막대에 가리지 않게 가운데로 옮긴 뒤 누른다(사람이 화면을 올려 누르는 것과 같음). */
+async function tap(page, x) { const h = typeof x === 'string' ? await page.waitForSelector(x) : x; await h.evaluate(e => e.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'})); await h.click(); }
+/** 오늘 화면처럼 데이터가 오면 다시 그려지는 곳의 단추: 다시 그려져 떨어지면 잠깐 뒤 다시 누른다. */
+async function press(page, sel) { for (let i = 0; ; i++) { try { await (await page.waitForSelector(sel)).click(); return; } catch (e) { if (i > 5 || !/detached|not clickable/.test(e.message)) throw e; await sleep(150); } } }
+async function open(page, key) { await J(page, k => window.__jd.card.openOne(k), key); await waitFor(page, k => window.__jd.S.card?.key === k, key); await cardReady(page); }
+/** 정답을 열고 각 물음에서 n개(또는 'all')를 체크한 뒤 판정 v를 누른다. */
+async function solve(page, key, v, n = 'all', opt = {}) {
+  await open(page, key);
+  const subs = await J(page, k => window.__jd.st.qmap[k].subs.length, key);
+  for (let si = 0; si < subs; si++) {
+    if (opt.type) { await page.waitForSelector('#ta'); await page.type('#ta', opt.type[si] ?? opt.type[0]); }
+    if (opt.peek) { const b = await page.$('.bl'); if (b) await tap(page, b); }
+    await page.click('[data-act=rev]');
+    await page.waitForSelector('.ans');
+    const its = await page.$$('.ans button.it');
+    const k = n === 'all' ? its.length : Math.min(n, its.length);
+    for (const b of its.slice(0, k)) await tap(page, b);
+    if (si < subs - 1) { await page.click('[data-act=nx]'); await waitFor(page, s => window.__jd.S.card.si === s && !window.__jd.S.card.revealed, si + 1); }
+  }
+  const before = (await rec(page, key))?.reps || 0;
+  if (v) { await page.click(`[data-act=grade][data-v=${v}]`); await waitFor(page, ([k, b]) => (window.__jd.st.recs[k]?.reps || 0) > b, [key, before]); }
+}
+/** 화면 밖으로 나간 요소(가로 스크롤 상자 안은 뺌). body가 overflow-x:clip이라 scrollWidth만으로는 못 잡는다. */
+const overflow = page => J(page, () => {
+  const W = window.innerWidth, out = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const r = el.getBoundingClientRect(); if (!r.width || !r.height || r.right <= W + 1) continue;
+    let p = el.parentElement, inner = false;
+    while (p && p !== document.body) { const o = getComputedStyle(p).overflowX; if (/auto|scroll|hidden|clip/.test(o)) { inner = true; break; } p = p.parentElement; }
+    if (!inner && getComputedStyle(el).position !== 'fixed') out.push(el.tagName.toLowerCase() + '.' + [...el.classList].join('.') + ' ' + Math.round(r.right));
+  }
+  return out.slice(0, 5);
+});
+const canon = o => Array.isArray(o) ? o.map(canon) : (o && typeof o === 'object') ? Object.fromEntries(Object.keys(o).sort().map(k => [k, canon(o[k])])) : o;
+const advance = (page, min) => J(page, m => { localStorage.setItem('jd.testOffset', String(Number(localStorage.getItem('jd.testOffset') || 0) + m * 60000)); }, min);
+
+await resetEmu();
+const UID = await makeUser('me@test.kr', 'pw123456');
+const UID2 = await makeUser('empty@test.kr', 'pw123456');
+const srv = await serve();
+const bank = JSON.parse(fs.readFileSync(BASIC, 'utf8'));
+const QS = []; bank.chapters.forEach((c, i) => c.questions.forEach(q => QS.push(Object.assign({}, q, {key: q.no.slice(q.no.indexOf('-') + 1), chn: i + 1}))));
+const pickQ = (f, skip = []) => QS.find(q => f(q) && !skip.includes(q.key));
+const used = [];
+const take = f => { const q = pickQ(f, used); used.push(q.key); return q; };
+const qDan = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+const qCom = take(q => q.kind === '공통');
+const qBlank = take(q => q.qtype === '단답형(빈칸)');
+const qEssay = take(q => q.qtype === '논술형' && q.subs.length >= 2);
+
+const A = await device('A'), pA = await newPage(A, errs, 'A'); SHOT = pA;
+
+await step('1. 로그인과 문항 불러오기(가상 기기 A)', async () => {
+  await login(pA, 'me@test.kr', 'pw123456');
+  await waitFor(pA, () => /문항 파일을 불러와/.test(document.body.textContent));
+  await importBank(pA);
+  await go(pA, '#today');
+  await waitFor(pA, () => document.querySelector('.go:not([disabled])'));
+  const t = (await text(pA, '.today')).replace(/\s+/g, ' ');
+  await pA.screenshot({path: OUT + '/e1-today-412.png'});
+  return t;
+});
+
+await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답이 없음(공통은 두 형 모두)', async () => {
+  const bad = await J(pA, () => {
+    const {st, card, S} = window.__jd, out = []; let n = 0;
+    for (const q of st.qs) for (const mode of (q.kind === '공통' ? ['규칙형', '지침형'] : [null])) {
+      card.openOne(q.key); if (mode) S.card.mode = mode; card.renderCard();
+      for (let si = 0; si < q.subs.length; si++) {
+        const pre = document.getElementById('app').innerText;
+        card.reveal(); n++;
+        const t = document.getElementById('app').innerText + ' ' + document.getElementById('bar').innerText;
+        if (/undefined|null|NaN|\[object/.test(pre + t)) out.push(q.no + ' ' + (mode || '') + ' 물음' + si + ' 이상한 글');
+        if (!document.querySelectorAll('.ans .it').length) out.push(q.no + ' 물음' + si + ' 정답 항목 없음');
+        if ([...document.querySelectorAll('.ans .it .tx')].some(e => !e.textContent.trim())) out.push(q.no + ' 빈 정답');
+        if (!document.querySelector('.stem').textContent.trim()) out.push(q.no + ' 빈 문제 글');
+        if (si < q.subs.length - 1) card.nextSub();
+      }
+    }
+    S.sess = null; S.card = null;
+    return {out, n};
+  });
+  assert(!bad.out.length, bad.out.slice(0, 10).join(' / '));
+  return '물음 화면 ' + bad.n + '개 확인';
+});
+
+await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 판정하면 저장되고 새로 고쳐도 남음', async () => {
+  await solve(pA, qDan.key, 'o');
+  await solve(pA, qCom.key, 't', 1);
+  await solve(pA, qBlank.key, 'o', 'all', {peek: true});
+  await solve(pA, qEssay.key, 'x', 1);
+  await sleep(1500);
+  const docs = (await listDocs(UID, 'rec')).map(docObj);
+  for (const q of [qDan, qCom, qBlank, qEssay]) assert(docs.some(d => d.key === q.key && d.reps === 1), q.no + ' 저장 안 됨');
+  await pA.reload({waitUntil: 'load'});
+  await waitFor(pA, () => window.__jd?.store.allReady() && window.__jd.st.qs?.length === 270, null, 20000);
+  const got = await J(pA, ks => ks.map(k => window.__jd.st.recs[k]?.r3?.length || 0), [qDan.key, qCom.key, qBlank.key, qEssay.key]);
+  assert(got.every(x => x === 1), '새로 고친 뒤 기록 ' + got);
+  const c = await rec(pA, qCom.key);
+  return `공통 문항 mode=${c.mode}, 단답 step=${(await rec(pA, qDan.key)).step}`;
+});
+
+const B = await device('B', {width: 800}), pB = await newPage(B, errs, 'B');
+await step('4. 가상 기기 B: 판정·메모·답안이 다른 기기에 나타남', async () => {
+  await login(pB, 'me@test.kr', 'pw123456');
+  await bankReady(pB);
+  await waitFor(pB, k => window.__jd.st.recs[k]?.reps === 1, qDan.key);
+  await open(pB, qDan.key);
+  await pB.click('[data-act=memo]'); await pB.waitForSelector('#mkw');
+  const kw = qDan.subs[0].answer[0].t.split(/[\s:·,]+/).filter(w => w.length >= 2)[0];
+  await pB.type('#mkw', kw + ', 시험키워드'); await pB.type('#mmemo', 'B에서 쓴 메모');
+  await pB.click('[data-act=memoSide][data-v=q]'); await pB.click('[data-act=memoSave]');
+  await waitFor(pA, k => window.__jd.st.notes[k]?.memo === 'B에서 쓴 메모', qDan.key, 15000);
+  await go(pB, '#today'); await press(pB, '[data-act=solve][data-v=type]');
+  const ans = qCom; // 판정한 문항 하나 더(공통, 규칙형/지침형)
+  const t1 = 'B답안 ' + (qBlank.subs[0].answer[0].t.replace(/^[ㄱ-ㅎ]\s*:\s*/, '')) + ' 99m 이상';
+  await solve(pB, qBlank.key, null, 'all', {type: [t1]});
+  const marks = await J(pB, () => [...document.querySelectorAll('.mytx .mk')].map(e => e.className));
+  assert(marks.some(c => / o$/.test(c)) && marks.some(c => / x$/.test(c)), '자동 표시 ' + marks.join(','));
+  const first = await pB.$('.mytx button.mk'); await tap(pB, first); await tap(pB, first); // 없음/o → x → q
+  const cls = await J(pB, () => document.querySelector('.mytx button.mk').className);
+  assert(/ q$/.test(cls), '손 고치기 ' + cls);
+  await pB.click('[data-act=grade][data-v=t]');
+  await waitFor(pA, k => (window.__jd.st.ans[k]?.list || []).length === 1, qBlank.key, 15000);
+  const a = await J(pA, k => window.__jd.st.ans[k].list[0], qBlank.key);
+  assert(a.marks.some(m => m[2] === 'q') && a.marks.some(m => m[2] === 'x'), '저장된 표시 ' + JSON.stringify(a.marks));
+  return '키워드 ' + kw + ' · 답안 표시 ' + JSON.stringify(a.marks);
+});
+
+const qOff = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+await step('5. 한쪽을 오프라인으로 두고 판정한 뒤 다시 연결하면 다른 쪽에 반영', async () => {
+  await pA.setOfflineMode(true); await sleep(800);
+  await solve(pA, qOff.key, 'x', 0);
+  await sleep(500);
+  const strip = await text(pA, '#net');
+  assert(/오프라인/.test(strip) && /올릴 것/.test(strip), '띠 ' + strip);
+  await sleep(1500);
+  assert(!(await rec(pB, qOff.key)), 'B에 벌써 있음');
+  await pA.setOfflineMode(false);
+  await waitFor(pB, k => window.__jd.st.recs[k]?.reps === 1, qOff.key, 40000);
+  await waitFor(pA, () => document.getElementById('net').hidden, null, 20000);
+  return '오프라인 띠: ' + strip;
+});
+
+await step('6. 오프라인으로 새로 연 앱도 공부 화면이 뜸', async () => {
+  const p2 = await newPage(A, errs, 'A2');
+  await p2.setOfflineMode(true);
+  await p2.goto(URL0 + '#today', {waitUntil: 'load'});
+  await waitFor(p2, () => window.__jd?.st.qs?.length === 270 && document.querySelector('.today'), null, 25000);
+  const t = (await text(p2, '.today')).replace(/\s+/g, ' ');
+  await p2.screenshot({path: OUT + '/e6-offline-open.png'});
+  await p2.close();
+  return t;
+});
+
+await step('7. 폭 360·700·1280에서 가로 스크롤 없음, 배치 바뀜, 보던 카드·체크·답안 유지, 어두운 화면', async () => {
+  const notes = [];
+  for (const h of ['#today', '#pick', '#settings']) for (const w of [360, 700, 1280]) {
+    await pA.setViewport({width: w, height: 900}); await go(pA, h); await sleep(250);
+    const ov = await overflow(pA); assert(!ov.length, h + ' ' + w + 'px 화면 밖 ' + ov.join(', '));
+  }
+  await pA.setViewport({width: 412, height: 900});
+  await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=type]');
+  const qW = take(q => q.qtype === '논술형' && q.subs.length >= 2);
+  await open(pA, qW.key); await pA.waitForSelector('#ta'); await pA.type('#ta', '폭 시험 답안 123');
+  for (const w of [360, 700, 1280]) {
+    await pA.setViewport({width: w, height: 900}); await sleep(250);
+    const s = await J(pA, () => ({v: document.querySelector('#ta')?.value, cols: getComputedStyle(document.querySelector('.cols')).gridTemplateColumns, fs: getComputedStyle(document.documentElement).fontSize}));
+    assert(s.v === '폭 시험 답안 123', w + 'px 답안 사라짐');
+    const ov = await overflow(pA); assert(!ov.length, w + 'px 카드 화면 밖 ' + ov.join(', '));
+    if (w === 1280) assert(s.cols.split(' ').length === 2, '1280px 두 칸 아님 ' + s.cols); else assert(!/ /.test(s.cols.trim()) || s.cols === 'none', w + 'px 한 칸 아님 ' + s.cols);
+    notes.push(w + 'px 글자 ' + s.fs + (w === 1280 ? ' 두 칸' : ' 한 칸'));
+    await pA.screenshot({path: OUT + `/e7-card-${w}.png`});
+  }
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans button.it');
+  await tap(pA, await pA.$('.ans button.it'));
+  for (const w of [360, 700, 1280]) { await pA.setViewport({width: w, height: 900}); await sleep(200); assert((await pA.$$('.ans .it.on')).length === 1, w + 'px 체크 사라짐'); }
+  await pA.screenshot({path: OUT + '/e7-card-1280-ans.png'});
+  await pA.emulateMediaFeatures([{name: 'prefers-color-scheme', value: 'dark'}]); await sleep(200);
+  const cr = await J(pA, () => {
+    const rgb = s => s.match(/[\d.]+/g).slice(0, 3).map(Number), L = c => { const v = c.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const a = L(rgb(getComputedStyle(document.body).color)), b = L(rgb(getComputedStyle(document.body).backgroundColor));
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  assert(cr >= 7, '어두운 화면 대비 ' + cr);
+  await pA.screenshot({path: OUT + '/e7-dark-1280.png'});
+  await pA.setViewport({width: 412, height: 900}); await pA.screenshot({path: OUT + '/e7-dark-412.png'});
+  await pA.emulateMediaFeatures([{name: 'prefers-color-scheme', value: 'light'}]);
+  await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=recall]');
+  return notes.join(', ') + ', 어두운 화면 대비 ' + cr.toFixed(1) + ':1';
+});
+
+await step('8. 묶음 배수·문항 배수·간격 고정·잠시 쉬기·날짜 바꾸기·밀린 복습 나누기가 규칙대로 due를 만듦', async () => {
+  const td = await today(pA), add = (d, n) => J(pA, ([d, n]) => window.__jd.C.addDays(d, n), [d, n]);
+  // 묶음 배수: 설정 화면에서 S등급 0.7
+  await go(pA, '#settings'); await pA.waitForSelector('[data-chg=mul][data-k="grade:S"]');
+  await pA.type('[data-chg=mul][data-k="grade:S"]', '0.7'); await J(pA, () => document.activeElement.blur());
+  await waitFor(pA, () => window.__jd.S.set.mul['grade:S'] === 0.7);
+  const S1 = take(q => q.grade === 'S' && q.kind !== '공통' && q.subs.length === 1), S2 = take(q => q.grade === 'S' && q.kind !== '공통' && q.subs.length === 1);
+  const A1 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1), A2 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1);
+  const seed = (k, no, o) => J(pA, ([k, no, o]) => window.__jd.store.putDoc('rec', k, Object.assign({key: k, no, reps: 3, step: -1, at: window.CLAUDE_STUB_NOW(), hist: [{d: '2026-12-01', v: 'o'}]}, o)), [k, no, o]);
+  for (const q of [S1, S2, A1, A2]) await seed(q.key, q.no, {iv: 2, due: td, v: 'o'});
+  await solve(pA, S1.key, 'o');
+  let r = await rec(pA, S1.key); assert(r.iv === 4 && r.due === await add(td, 4), 'S등급 0.7: ' + r.iv);
+  CALC.push(`묶음 배수 S등급 0.7: 앞 간격 2일 × 2.5 × 0.7 = 3.5 → 4일, due ${r.due}`);
+  // 문항 배수 2 (일정 창)
+  await open(pA, S2.key); await pA.click('[data-act=sched]'); await pA.waitForSelector('#smul'); await pA.type('#smul', '2'); await pA.click('[data-act=schSave]');
+  await waitFor(pA, k => window.__jd.st.recs[k]?.ivMul === 2, S2.key);
+  await solve(pA, S2.key, 'o');
+  r = await rec(pA, S2.key); assert(r.iv === 7, '문항 배수 2: ' + r.iv);
+  CALC.push(`문항 배수 2 + S등급 0.7: 2일 × 2.5 × 1.4 = 7일, due ${r.due}`);
+  // 간격 고정 5일
+  await open(pA, A1.key); await pA.click('[data-act=sched]'); await pA.waitForSelector('#sfix'); await pA.type('#sfix', '5'); await pA.click('[data-act=schSave]');
+  await waitFor(pA, k => window.__jd.st.recs[k]?.fixIv === 5, A1.key);
+  await solve(pA, A1.key, 't', 1);
+  r = await rec(pA, A1.key); assert(r.iv === 5 && r.due === await add(td, 5), '간격 고정: ' + r.iv);
+  CALC.push(`간격 고정 5일: △여도 5일, due ${r.due}`);
+  // 잠시 쉬기
+  await open(pA, A2.key); await pA.click('[data-act=sched]'); await press(pA, '[data-act=schP][data-v="1"]'); await pA.click('[data-act=schSave]');
+  await waitFor(pA, k => window.__jd.st.recs[k]?.pause === true, A2.key);
+  const inToday = await J(pA, k => { const {C, st, S} = window.__jd, t = C.buildToday(st.qs, st.recs, S.set, window.CLAUDE_STUB_NOW(), st.drill); return [...t.stepDue, ...t.dayDue, ...t.news, ...t.ahead].some(q => q.key === k); }, A2.key);
+  assert(!inToday, '쉬는 문항이 오늘 할 것에 있음');
+  CALC.push('잠시 쉬기: due가 오늘인 문항이 오늘 할 것에서 빠짐');
+  // 날짜 바꾸기: 3일
+  const D1 = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+  await solve(pA, D1.key, null);
+  await pA.click('[data-act=dateSheet]'); await press(pA, '[data-act=dateDay][data-day="3"]');
+  await waitFor(pA, k => window.__jd.st.recs[k]?.reps === 1, D1.key);
+  r = await rec(pA, D1.key); assert(r.due === await add(td, 3) && r.iv === 3 && r.step === -1 && r.hist[0].manual === true, '날짜 바꾸기 ' + JSON.stringify([r.due, r.iv, r.step]));
+  CALC.push(`날짜 바꾸기 3일(새 문항): step -1, iv 3, due ${r.due}, hist manual true`);
+  // 밀린 복습 나누기: due가 지난 6문항 → 3일
+  const ov = []; for (let i = 0; i < 6; i++) ov.push(take(q => q.kind !== '공통'));
+  for (let i = 0; i < 6; i++) await seed(ov[i].key, ov[i].no, {iv: 3, due: '2026-12-0' + (i + 1)});
+  await go(pA, '#today'); await waitFor(pA, () => /밀린 복습 \d+개/.test(document.body.textContent));
+  const ovTxt = (await J(pA, () => document.body.textContent.match(/밀린 복습 \d+개/)[0]));
+  await press(pA, '[data-act=spread]'); await pA.waitForSelector('#spn'); await J(pA, () => { document.querySelector('#spn').value = '3'; }); await pA.click('[data-act=spreadGo]');
+  await waitFor(pA, ks => ks.every(k => window.__jd.st.recs[k].due >= window.__jd.C.dayOf(window.CLAUDE_STUB_NOW(), window.__jd.S.set.dayStart)), ov.map(q => q.key));
+  const dues = await J(pA, ks => ks.map(k => window.__jd.st.recs[k].due), ov.map(q => q.key));
+  const cnt = {}; for (const d of dues) cnt[d] = (cnt[d] || 0) + 1;
+  assert(Object.keys(cnt).length === 3, '나눈 날 ' + JSON.stringify(cnt));
+  CALC.push(`밀린 복습 나누기(${ovTxt} 중 시험용 6개 포함) 3일: ${JSON.stringify(cnt)}`);
+  return CALC.length + '가지 계산 확인';
+});
+
+await step('9. 내 키워드가 정답 글에서 칠해지고 메모가 새로 고쳐도 남음', async () => {
+  await pA.reload({waitUntil: 'load'}); await bankReady(pA);
+  await open(pA, qDan.key);
+  const pre = await J(pA, () => document.querySelector('.side .memo')?.textContent || '');
+  assert(/B에서 쓴 메모/.test(pre), '문제와 함께 메모가 안 보임');
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  const marks = await J(pA, () => [...document.querySelectorAll('.ans mark')].map(m => m.textContent));
+  assert(marks.length >= 1, '칠한 곳 없음');
+  const n = (await listDocs(UID, 'note')).length; assert(n >= 1, '메모 문서 없음');
+  return '칠한 낱말 ' + [...new Set(marks)].join(', ');
+});
+
+await step('10. 지난 내 답안(색 표시)이 다음에 정답을 열 때 보임', async () => {
+  await open(pA, qBlank.key);
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.past');
+  const cls = await J(pA, () => [...document.querySelectorAll('.past .mk')].map(e => e.className.trim()));
+  assert(cls.some(c => /q$/.test(c)) && cls.some(c => /x$/.test(c)), '지난 답안 색 ' + cls);
+  await pA.screenshot({path: OUT + '/e10-past.png', fullPage: true});
+  return '지난 답안 표시 ' + cls.filter(c => / (o|x|q)$/.test(c)).length + '곳';
+});
+
+let backupFile = '';
+await step('11. 백업 파일을 내려받아 빈 계정에 복원하면 기록·메모·답안·설정이 같음', async () => {
+  const dl = OUT + '/dl'; fs.rmSync(dl, {recursive: true, force: true}); fs.mkdirSync(dl, {recursive: true});
+  const cdp = await A.target().createCDPSession(); await cdp.send('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: dl});
+  await go(pA, '#settings'); await press(pA, '[data-act=backup]');
+  await pA.waitForSelector('[data-act=bkYes]');
+  for (let i = 0; i < 50 && !fs.readdirSync(dl).some(f => /^jidosa2_backup_\d{12}\.json$/.test(f)); i++) await sleep(200);
+  backupFile = path.join(dl, fs.readdirSync(dl).find(f => /^jidosa2_backup_\d{12}\.json$/.test(f)));
+  await pA.click('[data-act=bkYes]'); await waitFor(pA, () => window.__jd.S.set.lastBackupAt > 0);
+  const bk = JSON.parse(fs.readFileSync(backupFile, 'utf8'));
+  assert(bk.app_version && bk.created_ms && !JSON.stringify(bk).includes('aiKey'), '백업 머리 또는 API 키');
+  const C1 = await device('C'), pC = await newPage(C1, errs, 'C');
+  await login(pC, 'empty@test.kr', 'pw123456');
+  await go(pC, '#settings'); await pC.waitForSelector('[data-act=restPick]');
+  const [fc] = await Promise.all([pC.waitForFileChooser(), pC.click('[data-act=restPick]')]); await fc.accept([backupFile]);
+  await pC.waitForSelector('[data-act=restGo]');
+  const cmp = (await text(pC, '.cmp')).replace(/\s+/g, ' ');
+  await pC.click('[data-act=restGo]');
+  await sleep(3000);
+  const strip = o => { const x = JSON.parse(JSON.stringify(o)); delete x.at; delete x.aiKey; return x; };
+  for (const col of ['rec', 'note', 'ans']) {
+    const got = Object.fromEntries((await listDocs(UID2, col)).map(d => [d.name.split('/').pop(), strip(docObj(d))]));
+    for (const [id, o] of Object.entries(bk[col])) assert(JSON.stringify(canon(got[id])) === JSON.stringify(canon(strip(o))), col + ' ' + id + ' 다름 ' + JSON.stringify(canon(got[id])).slice(0, 200) + ' / ' + JSON.stringify(canon(strip(o))).slice(0, 200));
+  }
+  const s2 = (await listDocs(UID2, 'app')).map(d => [d.name.split('/').pop(), strip(docObj(d))]);
+  assert(JSON.stringify(canon(Object.fromEntries(s2).settings)) === JSON.stringify(canon(strip(bk.app.settings))), '설정 다름');
+  await C1.close();
+  return `기록 ${Object.keys(bk.rec).length}·메모 ${Object.keys(bk.note).length}·답안 ${Object.keys(bk.ans).length}·설정 같음 / 확인 창: ${cmp}`;
+});
+
+await step('12. AI 채점: 키가 없으면 단추 없음, 흉내 응답으로 체크·segs 색, 실패해도 멈추지 않음', async () => {
+  await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=type]');
+  const q1 = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1 && (q.subs[0].answer || []).length >= 3);
+  await open(pA, q1.key); await pA.waitForSelector('#ta');
+  assert(!(await pA.$('[data-act=aig]')), '키 없이 AI 단추가 보임');
+  await go(pA, '#settings'); await pA.waitForSelector('#aikey'); await pA.type('#aikey', 'test-key'); await J(pA, () => document.activeElement.blur());
+  await waitFor(pA, () => window.__jd.S.set.aiKey === 'test-key');
+  const ans = 'AI시험 ' + q1.subs[0].answer[0].t + ' 77m';
+  await J(pA, (ans) => {
+    window.__aiCalls = [];
+    window.__aiMode = 'ok';
+    const of = window.fetch.bind(window);
+    window.fetch = (u, o) => {
+      if (!String(u).includes('generativelanguage.googleapis.com')) return of(u, o);
+      window.__aiCalls.push({u: String(u), key: o.headers['x-goog-api-key'], body: JSON.parse(o.body)});
+      if (window.__aiMode === 'fail') return Promise.resolve(new Response('{"error":{"code":500}}', {status: 500}));
+      const res = {items: [{id: '0-a-0', s: 'hit', why: ''}, {id: '0-a-1', s: 'part', why: '수치 틀림'}, {id: '0-a-2', s: 'miss', why: '빠짐'}],
+        wrong: ['77m는 정답에 없음'], comment: '흉내 총평', segs: [{t: ans.slice(0, ans.length - 4), s: 'ok'}, {t: ' 77m', s: 'wrong'}]};
+      return Promise.resolve(new Response(JSON.stringify({candidates: [{content: {parts: [{text: JSON.stringify(res)}]}}]}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+    };
+  }, ans);
+  await open(pA, q1.key); await pA.waitForSelector('#ta'); await pA.type('#ta', ans);
+  await pA.click('[data-act=aig]');
+  await pA.waitForSelector('.ans');
+  const r = await J(pA, () => ({on: document.querySelectorAll('.ans .it.on').length, part: !!document.querySelector('.tx em.ai.part'), x: [...document.querySelectorAll('.mytx .mk.x')].map(e => e.textContent), o: document.querySelectorAll('.mytx .mk.o').length, head: document.querySelector('.my h3').textContent, call: window.__aiCalls[0]}));
+  assert(r.on === 1 && r.part && r.x.includes('77m') && r.o >= 1 && /AI 표시/.test(r.head), JSON.stringify(r).slice(0, 300));
+  assert(r.call.key === 'test-key' && r.call.body.generationConfig.responseMimeType === 'application/json' && /segs/.test(r.call.body.contents[0].parts[0].text), '요청 모양');
+  await pA.screenshot({path: OUT + '/e12-ai.png', fullPage: true});
+  await J(pA, () => { window.__aiMode = 'fail'; });
+  const q2 = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+  await open(pA, q2.key); await pA.waitForSelector('#ta'); await pA.type('#ta', '실패 시험 답');
+  await pA.click('[data-act=aig]');
+  await waitFor(pA, () => /지금 쓸 수 없어요/.test(document.querySelector('.aimsg')?.textContent || ''));
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  await go(pA, '#settings'); await pA.waitForSelector('#aikey'); await J(pA, () => { const i = document.querySelector('#aikey'); i.value = ''; i.dispatchEvent(new Event('change', {bubbles: true})); });
+  await waitFor(pA, () => window.__jd.S.set.aiKey === '');
+  return '모델 ' + r.call.u.split('/models/')[1].split(':')[0] + ', 실패 때 안내 후 정답 보기 됨';
+});
+
+await step('13. 데이터는 글자로만 들어가고(innerHTML에 그대로 넣지 않음), 앱을 열 때 Firestore에 쓰지 않음', async () => {
+  const q = take(q => q.kind !== '공통');
+  await open(pA, q.key); await tap(pA, '[data-act=memo]'); await pA.waitForSelector('#mmemo');
+  await pA.type('#mmemo', '<img src=x onerror="window.__xss=1">'); await pA.type('#mkw', '<b>굵게</b>');
+  await pA.click('[data-act=memoSide][data-v=q]'); await pA.click('[data-act=memoSave]');
+  await sleep(500);
+  const x = await J(pA, () => ({xss: window.__xss, t: document.querySelector('.side .memo')?.textContent || '', img: !!document.querySelector('.side .memo img')}));
+  assert(!x.xss && !x.img && x.t.includes('<img'), 'XSS ' + JSON.stringify(x));
+  await go(pA, '#today'); await sleep(1500);
+  const snap = async () => { const o = {}; for (const c of ['rec', 'note', 'ans', 'app', 'bank']) for (const d of await listDocs(UID, c)) o[d.name] = d.updateTime; return o; };
+  const before = await snap();
+  await pA.reload({waitUntil: 'load'}); await bankReady(pA); await sleep(5000);
+  const after = await snap();
+  assert(JSON.stringify(before) === JSON.stringify(after), '앱을 열 때 쓴 문서가 있음');
+  return '문서 ' + Object.keys(after).length + '개의 updateTime이 그대로';
+});
+
+await step('14. 시험 시계: 새 문항 10분·1시간·4시간 뒤 다시, 마지막 ○에서 3일 뒤, ×면 10분부터, 반복 묶음 회차와 마지막 판정', async () => {
+  const log = [];
+  const due = k => J(pA, k => { const {C, st, S} = window.__jd, t = C.buildToday(st.qs, st.recs, S.set, window.CLAUDE_STUB_NOW(), st.drill); return {step: t.stepDue.some(q => q.key === k), ahead: t.ahead.some(q => q.key === k)}; }, k);
+  const N1 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1), N2 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1);
+  await solve(pA, N1.key, 'o');
+  let r = await rec(pA, N1.key); assert(r.step === 0, '첫 판정 step ' + r.step);
+  for (const [min, nextStep] of [[10, 1], [60, 2], [240, -1]]) {
+    await advance(pA, min - 1); assert(!(await due(N1.key)).step, min + '분 전에 나옴');
+    await advance(pA, 1); assert((await due(N1.key)).step, min + '분 뒤에 안 나옴');
+    await solve(pA, N1.key, 'o');
+    r = await rec(pA, N1.key); assert(r.step === nextStep, min + '분 뒤 ○ → step ' + r.step);
+    log.push(min + '분 뒤 다시 나옴 → ○ → step ' + r.step);
+  }
+  const td = await today(pA);
+  assert(r.iv === 3 && r.due === await J(pA, d => window.__jd.C.addDays(d, 3), td), '졸업 ' + r.iv + ' ' + r.due);
+  log.push('마지막 ○ → 3일 뒤 ' + r.due);
+  await solve(pA, N2.key, 't', 1); await advance(pA, 10);
+  await solve(pA, N2.key, 'x', 0); r = await rec(pA, N2.key);
+  assert(r.step === 0 && Math.abs(r.dueAt - (await J(pA, () => window.CLAUDE_STUB_NOW())) - 600000) < 5000, '× → 10분부터 ' + r.step);
+  log.push('× → step 0, 10분 뒤');
+  // 오늘 반복 묶음: 2문항, 2회, 60분
+  const M1 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1), M2 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1);
+  await J(pA, ks => { const n = window.CLAUDE_STUB_NOW(), {C, S, store} = window.__jd; return store.putApp('drill', {day: C.dayOf(n, S.set.dayStart), keys: ks, rounds: 2, gapMin: 60, round: 1, done: [], nextAt: n, at: n}); }, [M1.key, M2.key]);
+  await go(pA, '#today'); await press(pA, '[data-act=drillGo]');
+  const drillCard = async (v, n) => { await cardReady(pA); const k = await J(pA, () => window.__jd.S.card.key); await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans'); const its = await pA.$$('.ans button.it'); for (const b of its.slice(0, n === 'all' ? its.length : n)) await tap(pA, b); const b0 = (await rec(pA, k))?.reps || 0; await pA.click(`[data-act=grade][data-v=${v}]`); await waitFor(pA, ([k, b]) => (window.__jd.st.recs[k]?.reps || 0) > b, [k, b0]); return k; };
+  assert(await drillCard('o', 'all') === M1.key, '1회차 순서');
+  assert(await drillCard('x', 0) === M2.key, '1회차 순서 2');
+  await waitFor(pA, () => /2회차는 \d{1,2}:\d\d부터/.test(document.body.textContent));
+  await go(pA, '#today'); await waitFor(pA, () => /2회차 \d{1,2}:\d\d부터/.test(document.body.textContent));
+  const boxNow = await J(pA, () => ({m: (document.body.textContent.match(/2회차 \d{1,2}:\d\d부터/) || [''])[0], view: window.__jd.S.view, hash: location.hash, drill: JSON.stringify(window.__jd.st.drill), btns: [...document.querySelectorAll('.box button')].map(b => b.textContent).join(' / '), t: window.CLAUDE_STUB_NOW()}));
+  if (!boxNow.m) console.log('묶음 상자 바뀜', boxNow);
+  await waitFor(pA, () => /2회차 \d{1,2}:\d\d부터/.test(document.body.textContent));
+  log.push('1회차 끝 → 오늘 화면 "' + (await J(pA, () => (document.body.textContent.match(/2회차 \d{1,2}:\d\d부터/) || [''])[0])) + '"');
+  await advance(pA, 61); await J(pA, () => window.__jd.render());
+  await press(pA, '[data-act=drillGo]');
+  await drillCard('t', 1); await drillCard('o', 'all');
+  await waitFor(pA, () => !window.__jd.st.drill);
+  const r1 = await rec(pA, M1.key), r2 = await rec(pA, M2.key), td2 = await today(pA);
+  assert(r1.iv === 1 && r1.step === -1 && r1.hist.map(h => h.drill).join() === '1,2', 'M1 ' + JSON.stringify([r1.iv, r1.step, r1.hist.map(h => h.drill)]));
+  assert(r2.iv === 3 && r2.step === -1 && r2.due === await J(pA, d => window.__jd.C.addDays(d, 3), td2), 'M2 ' + JSON.stringify([r2.iv, r2.step, r2.due]));
+  log.push('반복 묶음 2회 끝: 마지막 △ → 1일 뒤, 마지막 ○ → 3일 뒤, 묶음 문서 지움');
+  CALC.push(...log);
+  return log.join(' / ');
+});
+
+await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
+
+await A.close(); await B.close(); srv.close();
+const ok = R.filter(r => r.ok).length;
+const md = ['# 1차 판 자동 시험 결과', '', `- 때: ${new Date().toLocaleString('ko-KR', {timeZone: 'Asia/Seoul'})} (한국 시간)`, `- 결과: ${ok}/${R.length} 통과`, '', '| 시험 | 결과 | 메모 |', '|---|---|---|',
+  ...R.map(r => `| ${r.name} | ${r.ok ? '통과' : '실패'} | ${r.note.replace(/\|/g, '/').replace(/\n/g, ' ')} |`), '', '## 계산 예시', '', ...CALC.map(c => '- ' + c), ''].join('\n');
+fs.writeFileSync(OUT + '/e2e-result.md', md);
+console.log(`\n${ok}/${R.length} 통과`);
+process.exit(ok === R.length ? 0 : 1);

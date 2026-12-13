@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 본인 uid 아래만 읽고 쓴다. 같은 문서를 고칠 때는 저장 시각(at)이 늦은 쪽만 남긴다.
+    match /users/{uid}/{document=**} {
+      allow read, create, delete: if request.auth != null && request.auth.uid == uid;
+      allow update: if request.auth != null && request.auth.uid == uid
+        && (!('at' in resource.data) || !('at' in request.resource.data) || request.resource.data.at >= resource.data.at);
+    }
+  }
+}

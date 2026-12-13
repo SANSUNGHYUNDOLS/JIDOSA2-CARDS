@@ -1,0 +1,79 @@
+/* 오늘 화면: 남은 날, 오늘 할 것, 반복 묶음, 밀린 복습 나누기, 백업 알림, 회독 현황, 약한 장. */
+import * as C from './core.js';
+import {st, putDoc, delApp, allReady} from './store.js';
+import {S, ACT, esc, roman, VTXT, app, bar, showTabs, openSheet, closeSheet, ask, toast, qsReady, $} from './ui.js';
+import {now} from './clock.js';
+import {startToday, startDrill} from './card.js';
+
+const fmtExam = d => { const [y, m, dd] = d.split('-').map(Number); return y + '년 ' + m + '월 ' + dd + '일'; };
+
+export function bankMsg() {
+  const s = st.bankState;
+  if (s === 'none') return `<div class="box warn"><p><b>문항 파일을 불러와 주세요</b></p><p class="note">설정의 '문항 불러오기'에서 basic.json(또는 같은 내용의 .txt)을 고르면 한 번에 들어가고 다른 기기에도 저절로 들어가요.</p><button class="pri" data-act="go" data-to="settings">설정에서 불러오기</button></div>`;
+  if (s === 'offline') return `<div class="box warn"><p><b>인터넷에 연결해 주세요</b></p><p class="note">이 기기에 아직 문항이 없어요. 한 번 연결되면 그다음부터는 인터넷 없이도 열려요.</p></div>`;
+  if (s === 'error') return `<div class="box err"><p><b>문항을 받지 못했어요</b></p><p class="note">${esc(st.bankErr || st.lastErr)}</p><button class="sec" data-act="reload">다시 열기</button></div>`;
+  return `<div class="box"><p>문항을 불러오는 중이에요…</p></div>`;
+}
+
+export function renderToday() {
+  S.view = 'today'; showTabs('today'); bar().hidden = true;
+  const ex = S.set.examDate, n = now(), td = C.dayOf(n, S.set.dayStart), left = C.daysLeft(td, ex);
+  const dd = left > 0 ? 'D-' + left : left === 0 ? 'D-day' : '시험 끝';
+  const solve = `<div class="seg" role="group" aria-label="풀이 방식">${[['recall', '떠올리기'], ['type', '타이핑']].map(([k, t]) => `<button data-act="solve" data-v="${k}" class="${S.solve === k ? 'on' : ''}" aria-pressed="${S.solve === k}">${t}</button>`).join('')}</div>`;
+  const head = (inner) => `<section class="hero band"><div class="wrap"><div class="row" style="justify-content:space-between"><p class="sub">산업안전지도사 2차 · 건설안전</p><button class="ghost" data-act="go" data-to="settings" aria-label="설정">⚙ 설정</button></div>
+    <div class="dd"><b>${dd}</b><small>${fmtExam(ex)} 시험까지${ex === '2027-06-05' ? '(잠정)' : ''}</small></div>${inner}</div></section>`;
+  if (!qsReady()) { app().innerHTML = head('') + `<main class="wrap">${bankMsg()}</main>`; return; }
+  const t = C.buildToday(st.qs, st.recs, S.set, n, st.drill);
+  const rev = t.stepDue.length + t.dayDue.length, todo = rev + t.news.length, laterN = t.ahead.length + t.later.length;
+  let btn;
+  if (todo || t.ahead.length) btn = `<button class="go" data-act="start"${allReady() ? '' : ' disabled'}>${allReady() ? (S.sess?.kind === 'today' && S.card ? '이어서 공부' : '공부 시작') : '기록을 받는 중…'}</button>`;
+  else if (t.nextAt) btn = `<button class="go" disabled>다음 문항까지 ${Math.max(1, Math.ceil((t.nextAt - n) / 60000))}분</button>`;
+  else btn = '<button class="go" disabled>오늘 할 문항 없음</button>';
+  const wait = laterN ? `<p class="wait">오늘 다시 볼 문항 ${laterN}개 · 다음 ${C.hm(t.nextAt)}</p>` : '';
+  const inner = `<div class="today"><div><b>${todo}</b><span>오늘 공부</span></div><div><b>${t.news.length}</b><span>새 문항</span></div><div><b>${rev}</b><span>복습</span></div></div>${btn}${wait}${solve}`;
+  app().innerHTML = head(inner) + `<main class="wrap">${drillBox(t, n)}${noticeBox(t, td, n)}${roundsHtml()}${weakHtml()}<p class="note" style="margin:24px 0 30px">기록은 본인 Firebase의 내 전용 공간에 저장돼요. 인터넷이 끊겨도 기기에 먼저 저장했다가 연결되면 올려요.</p></main>`;
+}
+
+function drillBox(t, n) {
+  const d = t.drill; if (!d) return '';
+  const gap = d.gapMin % 60 ? d.gapMin + '분' : (d.gapMin / 60) + '시간';
+  const done = (d.done || []).length, ready = n >= (d.nextAt || 0);
+  return `<h2>오늘 반복 묶음</h2><div class="box"><p>${d.keys.length}문항 · ${d.rounds}회 · ${gap}마다</p><p class="note">지금 ${d.round}회차 ${done}/${d.keys.length}</p>
+    <div class="row">${ready ? `<button class="pri" data-act="drillGo"${allReady() ? '' : ' disabled'}>${d.round}회차 ${done ? '이어 하기' : '시작'}</button>` : `<button class="pri" disabled>${d.round}회차 ${C.hm(d.nextAt)}부터</button>`}<button class="lnk" data-act="drillDel">묶음 지우기</button></div></div>`;
+}
+function noticeBox(t, td, n) {
+  const out = [];
+  if (t.finalOn) out.push(`<div class="box warn"><p><b>막판 회독 중</b> · 시험 30일 전부터 모든 문항을 한 번 더 돌아요. 오늘 ${t.finalN}문항을 복습에 더했어요.</p></div>`);
+  const over = st.qs.filter(q => { const r = st.recs[q.key]; return !C.isNewRec(r) && !r.pause && C.stepOf(r) < 0 && r.due && r.due < td; }).length;
+  if (over) out.push(`<div class="box"><p>밀린 복습 ${over}개가 있어요.</p><button class="sec sm" data-act="spread">며칠에 나누기</button></div>`);
+  const studied = Object.values(st.recs).some(r => r.reps), lb = S.set.lastBackupAt;
+  if (studied && (!lb || n - lb > 7 * 86400000)) out.push(`<p class="note">${lb ? '마지막 백업이 ' + Math.floor((n - lb) / 86400000) + '일 전이에요.' : '아직 백업한 적이 없어요.'} <button class="lnk" data-act="go" data-to="settings">설정에서 백업하기</button></p>`);
+  return out.join('');
+}
+function roundsHtml() {
+  const rows = [0, 1, 2].map(i => { const c = {o: 0, t: 0, x: 0}; for (const q of st.qs) { const r3 = C.r3Of(st.recs[q.key]); if (r3[i]) c[r3[i].v]++; } return c; });
+  const tot = st.qs.length;
+  return `<h2>1·2·3회독 현황</h2><table class="rt"><thead><tr><th>회독</th><th>○</th><th>△</th><th>×</th><th>합계</th></tr></thead><tbody>${rows.map((c, i) => `<tr><td>${i + 1}회독</td><td class="o">${c.o}</td><td class="t">${c.t}</td><td class="x">${c.x}</td><td>${c.o + c.t + c.x}/${tot}</td></tr>`).join('')}</tbody></table>`;
+}
+function weakHtml() {
+  const by = {};
+  for (const q of st.qs) { const b = by[q.ch.n] || (by[q.ch.n] = {ch: q.ch, n: 0, done: 0, sc: 0}); b.n++; const r = st.recs[q.key]; if (!C.isNewRec(r)) { b.done++; b.sc += r.v === 'o' ? 1 : r.v === 't' ? 0.5 : 0; } }
+  const L = Object.values(by).filter(b => b.done).map(b => Object.assign(b, {p: b.sc / b.n})).sort((a, b) => a.p - b.p).slice(0, 3);
+  if (!L.length) return '';
+  return `<h2>약한 장</h2><p class="note">장 안 모든 문항의 마지막 판정으로 셌어요(○ 1, △ 0.5, 안 푼 문항 0).</p><ul class="list weak">${L.map(b => `<li><div><b>${roman(b.ch.n)} ${esc(b.ch.title)}</b><div class="bar2"><span style="width:${Math.round(b.p * 100)}%"></span></div><small class="du">${Math.round(b.p * 100)}% · 푼 문항 ${b.done}/${b.n}</small></div><button class="sec sm" data-act="pickCh" data-ch="${b.ch.n}">골라 보기</button></li>`).join('')}</ul>`;
+}
+
+ACT.start = () => { if (S.sess?.kind === 'today' && S.card) { location.hash = '#card'; return; } startToday(); };
+ACT.drillGo = () => startDrill();
+ACT.drillDel = () => ask('반복 묶음 지우기', '<p>오늘 반복 묶음을 지울까요? 이미 한 판정 기록은 남아요.</p>', '지우기', () => { delApp('drill'); toast('반복 묶음을 지웠어요.'); });
+ACT.spread = () => openSheet('spread', `<h2>밀린 복습 나누기</h2><p class="hint2">오늘보다 이른 날짜의 복습을 정한 날 수에 고르게 나눠요(오늘부터).</p>
+  <label for="spn">며칠에 나눌까요</label><input type="number" id="spn" min="1" max="30" value="3">
+  <div class="row" style="margin-top:16px"><button class="sec" data-act="sheetClose" style="flex:1">취소</button><button class="pri" data-act="spreadGo" style="flex:1">나누기</button></div>`);
+ACT.spreadGo = async () => {
+  const N = Number($('#spn').value) || 3; closeSheet();
+  const L = C.spreadOverdue(st.qs, st.recs, S.set, now(), N);
+  let k = 0;
+  for (const x of L) { const r = Object.assign({}, st.recs[x.key], {due: x.due, dueAt: x.dueAt, at: now()}); await Promise.race([putDoc('rec', x.key, r), new Promise(ok => setTimeout(ok, 50))]); k++; }
+  toast(k + '개를 ' + Math.max(1, Math.min(30, Math.round(N))) + '일에 나눠 옮겼어요.');
+};
+ACT.pickCh = b => { S.pick.preset = ''; S.pick.f = {ch: [+b.dataset.ch], grade: [], core: [], qtype: [], kind: [], gong: '', star: false, latest: false}; S.pick.text = ''; S.pick.off = {}; location.hash = '#pick'; };

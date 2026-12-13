@@ -1,0 +1,6 @@
+node_modules/
+test/out/
+*.log
+.firebase/
+firebase-debug.log*
+firestore-debug.log*

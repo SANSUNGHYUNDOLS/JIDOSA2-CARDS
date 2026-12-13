@@ -1,0 +1,121 @@
+/* 앱 시작, 화면 이동(#today #card #pick #settings), 공통 사건, 오프라인 띠, 새 판 띠. */
+import * as C from './core.js';
+import * as store from './store.js';
+import {st} from './store.js';
+import {S, ACT, CHG, app, bar, esc, closeSheet, showTabs, pref, sess, toast} from './ui.js';
+import {renderToday} from './today.js';
+import {renderCard, renderEnd, saveSess, cardKey} from './card.js';
+import * as cardM from './card.js';
+import {renderPick} from './pick.js';
+import {renderSettings, VER} from './settings.js';
+
+document.documentElement.dataset.fs = pref.get('fs', 0);
+{ const th = pref.get('theme', 'auto'); if (th !== 'auto') document.documentElement.dataset.theme = th; }
+
+/* ---------- 화면 ---------- */
+const hero = (title, sub, body) => `<section class="hero band"><div class="wrap"><p class="sub">산업안전지도사 2차 · 건설안전</p><div class="dd"><b>${title}</b><small>${sub}</small></div></div></section><main class="login">${body || ''}</main>`;
+function renderLogin(msg) {
+  S.view = 'login'; showTabs(null); bar().hidden = true;
+  app().innerHTML = hero('로그인', '기기마다 처음 한 번만 해요', `<form id="lform"><label for="lem">이메일</label><input type="email" id="lem" autocomplete="username" required>
+    <label for="lpw">비밀번호</label><input type="password" id="lpw" autocomplete="current-password" required><p class="msg" id="lmsg" role="alert">${esc(msg || '')}</p>
+    <button class="pri" type="submit">로그인</button></form><p class="note" style="margin-top:16px">계정은 Firebase 콘솔에서 만든 것만 쓸 수 있어요(앱에서 가입은 막혀 있어요).</p>`);
+}
+export function render() {
+  if (!st.configured) { S.view = 'nocfg'; showTabs(null); app().innerHTML = hero('설정 전', 'Firebase 설정(config.js)이 아직 없어요'); return; }
+  if (st.user === undefined) { S.view = 'boot'; showTabs(null); app().innerHTML = hero('여는 중', ''); return; }
+  if (!st.user) return renderLogin();
+  if (S.sheet && !document.getElementById('sheet').hidden) {} // 창은 그대로 둔다
+  const h = (location.hash || '#today').slice(1);
+  if (h === 'card') { if (S.card) renderCard(); else if (S.sess) renderEnd(); else renderCard(); }
+  else if (h === 'pick') renderPick();
+  else if (h === 'settings') renderSettings();
+  else renderToday();
+}
+ACT._rerender = () => render();
+
+/* 데이터가 바뀌면: 카드를 푸는 중에는 화면을 다시 그리지 않는다(체크·쓰던 답안 보호). */
+function onData(kind) {
+  if (kind === 'auth') {
+    if (st.user) restoreSess();
+    S.set = C.normSettings(st.settingsRaw);
+    return render();
+  }
+  if (kind === 'ready' || kind === 'app') S.set = C.normSettings(st.settingsRaw);
+  netStrip();
+  if (['net', 'pend', 'error'].includes(kind)) { if (kind === 'error' && st.lastErr) console.warn(st.lastErr); return; }
+  if (S.sheet) return;
+  if (S.view === 'card' && S.card) return;
+  if (S.view === 'pick' && kind !== 'bank' && kind !== 'ready') return; // 고르는 중에는 목록을 흔들지 않는다
+  if (S.view === 'settings' && (document.activeElement?.matches('input,textarea,select') || !['bank', 'ready', 'app'].includes(kind))) return;
+  if (['today', 'end', 'settings', 'pick', 'card', 'boot', 'login'].includes(S.view) || kind === 'bank' || kind === 'ready') render();
+}
+function restoreSess() {
+  const o = sess.get('s', null);
+  if (o?.sess) { S.sess = o.sess; S.card = o.card || null; }
+  if (S.card) { for (const si of Object.keys(S.card.texts || {})) { const d = sess.get('draft:' + S.card.key + ':' + si, null); if (d != null) S.card.texts[si] = d; } }
+}
+
+/* ---------- 오프라인 · 올릴 것 띠 ---------- */
+function netStrip() {
+  const el = document.getElementById('net'), n = store.pending();
+  if (!st.user || (st.online && !n)) { el.hidden = true; return; }
+  el.textContent = (st.online ? '올리는 중' : '오프라인') + (n ? ' · 올릴 것 ' + n + '개' : ' · 기기에 먼저 저장해요');
+  el.hidden = false;
+}
+
+/* ---------- 사건 ---------- */
+document.addEventListener('click', e => {
+  const sh = document.getElementById('sheet');
+  if (e.target === sh) { ACT.sheetBg(sh, e); return; }
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const f = ACT[b.dataset.act]; if (f) f(b, e);
+});
+document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && el.type !== 'search' && el.tagName !== 'TEXTAREA') CHG[el.dataset.chg]?.(el, e); });
+document.addEventListener('input', e => { const el = e.target.closest('[data-chg]'); if (el && (el.type === 'search' || el.tagName === 'TEXTAREA')) CHG[el.dataset.chg]?.(el, e); });
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'lform') return;
+  e.preventDefault();
+  const b = e.target.querySelector('button'), m = document.getElementById('lmsg');
+  b.disabled = true; m.textContent = '';
+  const err = await store.login(document.getElementById('lem').value, document.getElementById('lpw').value);
+  b.disabled = false; if (err) m.textContent = err;
+});
+document.addEventListener('keydown', e => {
+  if (S.sheet) { if (e.key === 'Escape') { if (S.sheet === 'memo') ACT.memoClose(); else closeSheet(); } return; }
+  cardKey(e);
+});
+ACT.sheetClose = () => closeSheet();
+ACT.go = b => { const to = '#' + b.dataset.to; if (location.hash === to) render(); else location.hash = to; };
+ACT.reload = () => location.reload();
+addEventListener('hashchange', () => { closeSheet(); render(); window.scrollTo(0, 0); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ['today', 'end'].includes(S.view) && !S.sheet) render(); });
+setInterval(() => { if (!document.hidden && S.view === 'today' && !S.sheet) render(); }, 60000);
+addEventListener('pagehide', saveSess);
+
+/* ---------- 새 판(서비스 워커) ---------- */
+let askedUpdate = false, swReg = null;
+function showUpd() {
+  const el = document.getElementById('upd');
+  el.textContent = '새 판이 있어요 · 새로 고침'; el.hidden = false;
+  el.onclick = () => { askedUpdate = true; saveSess(); el.disabled = true; (swReg?.waiting) ? swReg.waiting.postMessage('skip') : location.reload(); };
+}
+ACT.checkUpd = async () => {
+  if (!swReg) { toast('이 화면에서는 새 판 확인을 할 수 없어요.'); return; }
+  try { await swReg.update(); } catch (e) {}
+  if (swReg.waiting) showUpd(); else toast('지금 판이 가장 새 판이에요(' + VER + ').');
+};
+if ('serviceWorker' in navigator && !/[?&]nosw/.test(location.search)) {
+  navigator.serviceWorker.register('./sw.js').then(reg => {
+    swReg = reg;
+    if (reg.waiting && navigator.serviceWorker.controller) showUpd();
+    reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpd(); }); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(e => console.warn('sw', e));
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (askedUpdate) location.reload(); });
+}
+
+store.on(onData);
+render();
+store.start();
+/* 자동 시험용 손잡이(에뮬레이터에 붙는 localhost에서만) */
+if (store.EMU) window.__jd = {S, st, C, render, card: cardM, store};
