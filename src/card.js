@@ -199,10 +199,14 @@ export function renderBar() {
       ${S.solve === 'recall' ? `<button data-act="wr" class="sec${c.writing ? ' act' : ''}">쓰기</button>` : ''}<button data-act="rev" class="pri wide">정답 보기</button></div></div>`;
   } else if (!last) {
     const m = C.subModel(q, c.si, c.mode);
-    b.innerHTML = `<div class="wrap wide2"><div class="bb">${c.ck?.[c.si] ? `<span class="cntl" id="bcnt">기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}</span>` : ''}<button data-act="nx" class="pri wide">다음 물음</button></div></div>`;
+    b.innerHTML = `<div class="wrap wide2"><div class="bb">${c.ck?.[c.si] ? `<span class="cntl" id="bcnt">기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}</span>` : ''}<button data-act="retry" class="sec" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">다시 풀기</button><button data-act="nx" class="pri wide">다음 물음</button></div></div>`;
   } else {
-    const ck = C.checkTally(q, c.mode, c.checks, c.ck), {d, inner} = drillNow();
-    const head = `<p class="sug"><span id="bcnt">${ck ? '기억함 ' + ck.got + '/' + ck.need : inner ? '반복 묶음 ' + d.round + '/' + d.rounds + '회차' : '언제 다시 볼까요?'}${c.hintUsed ? ' · 힌트 씀' : ''}</span></p>`;
+    const ck = C.checkTally(q, c.mode, c.checks, c.ck), {d, inner} = drillNow(), re = !!c.first && Object.keys(c.first).length > 0;
+    const ck0 = re ? (f => C.checkTally(q, c.mode, f.checks, f.ck))(firstView(c)) : null;
+    const lab = re ? (ck0 ? '처음 ' + ck0.got + '/' + ck0.need + (ck ? ' · 다시 ' + ck.got + '/' + ck.need : '') : (ck ? '다시 ' + ck.got + '/' + ck.need + ' · ' : '') + '기록은 처음 푼 것')
+      : ck ? '기억함 ' + ck.got + '/' + ck.need : inner ? '반복 묶음 ' + d.round + '/' + d.rounds + '회차' : '언제 다시 볼까요?';
+    const rt = `<span class="rtr"><button class="lnk" data-act="retry" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">↺ 다시 풀기</button>${q.subs.length > 1 ? '<button class="lnk" data-act="retryAll">물음 1부터</button>' : ''}</span>`;
+    const head = `<p class="sug"><span id="bcnt">${lab}${c.hintUsed ? ' · 힌트 씀' : ''}</span>${rt}</p>`;
     b.innerHTML = inner
       ? `<div class="wrap wide2"><div>${head}<div class="bb"><button data-act="drillNext" class="pri wide">다음 · 시간은 ${d.rounds}회차에서 골라요</button></div></div></div>`
       : `<div class="wrap wide2"><div>${head}<div class="tb" role="group" aria-label="다시 볼 때">${PICKS.map((p, i) => { const l = C.pickLabel(pmin(p)); return `<button class="tbtn b-${C.bucketOf(pmin(p))}${p.day ? ' day' : ''}" data-act="pick" data-i="${i}" aria-label="${l} 뒤에 다시 보기(키 ${i + 1})">${l}</button>`; }).join('')}<button class="tbtn tmore" data-act="moreSheet">더보기</button></div></div></div>`;
@@ -253,7 +257,7 @@ ACT.peek = b => { if (S.card.revealed) return; keepText(); S.card.peek[b.dataset
 ACT.mode = b => {
   const c = S.card; keepText(); if (c.mode === b.dataset.mode) return;
   const back = c.si > 0; // 물음 2부터 형을 바꾸면 앞 물음도 그 형으로 다시 푼다
-  c.mode = b.dataset.mode; c.checks = {}; c.ck = {}; c.ai = {}; c.marks = {}; c.keep = {}; c.segsOk = {};
+  c.mode = b.dataset.mode; c.checks = {}; c.ck = {}; c.ai = {}; c.marks = {}; c.keep = {}; c.segsOk = {}; delete c.first;
   if (back) { c.si = 0; c.subDone = []; c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = []; }
   renderCard(); if (back) toast('물음 1부터 ' + c.mode + '으로 다시 풀어요.');
 };
@@ -261,7 +265,7 @@ ACT.solve = b => { // 카드 밖(오늘 화면 등)에서 바꾸면 지금 화�
   keepText(); S.solve = b.dataset.v; pref.set('solve', S.solve); if (S.card) S.card.writing = S.solve === 'type';
   if (S.card && S.view === 'card') { renderCard(); if (S.card.writing && !S.card.revealed) $('#ta')?.focus(); } else ACT._rerender?.();
 };
-ACT.hint = () => { const c = S.card; keepText(); c.hint = Math.min(3, c.hint + 1); c.hintUsed = true; renderCard(); };
+ACT.hint = () => { const c = S.card; keepText(); c.hint = Math.min(3, c.hint + 1); if (!c.first?.[c.si]) c.hintUsed = true; renderCard(); };
 ACT.wr = () => { const c = S.card; keepText(); c.writing = !c.writing; renderCard(); if (c.writing) $('#ta')?.focus(); };
 ACT.rev = () => reveal();
 ACT.nx = () => nextSub();
@@ -303,6 +307,7 @@ export function choose(pick) {
   if (!allReady()) { toast('기록을 아직 받는 중이에요. 잠시 뒤 다시 눌러 주세요.'); return; }
   const {d, inner} = drillNow();
   if (!pick && !inner) return;
+  firstBack(c); // 다시 푼 물음은 처음 푼 것(체크·내 답안)으로 기록
   const n = now(), ctx = {q, now: n, set: S.set, ck: C.checkTally(q, c.mode, c.checks, c.ck), hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || '', drill: d ? d.round : null};
   const rec = inner ? C.applyRound(st.recs[key], ctx) : C.applyPick(st.recs[key], pick, ctx);
   putDoc('rec', key, rec);
@@ -315,6 +320,46 @@ export function choose(pick) {
   if (S.sess.keys) S.sess.qi++;
   nextCard();
 }
+
+/* ---------- 다시 풀기: 정답을 본 뒤 외웠다가 바로 다시 푼다. 기록(놓친 항목·체크 수·내 답안)은 처음 푼 것으로 남긴다. ---------- */
+const subKeys = (o, si) => Object.keys(o || {}).filter(k => k.startsWith(si + '-'));
+function keepFirst(c, si) { // 그 물음을 처음 푼 것은 한 번만 따로 둔다
+  const f = (c.first ||= {});
+  if (f[si]) { f[si].n++; return; }
+  f[si] = {n: 1, checks: Object.fromEntries(subKeys(c.checks, si).map(k => [k, c.checks[k]])), ck: !!c.ck?.[si], text: c.texts[si] || '', marks: c.marks[si] || null, segsOk: !!c.segsOk[si]};
+}
+function clearSub(c, si) {
+  for (const k of subKeys(c.checks, si)) delete c.checks[k];
+  for (const k of subKeys(c.ai, si)) delete c.ai[k];
+  if (c.ck) delete c.ck[si];
+  c.texts[si] = ''; delete c.marks[si]; delete c.keep[si]; delete c.segsOk[si];
+  sess.set('draft:' + c.key + ':' + si, null);
+}
+/** 처음 푼 것으로 돌려놓은 체크(c는 그대로 둔다). */
+function firstView(c) {
+  const checks = Object.assign({}, c.checks), ck = Object.assign({}, c.ck || {});
+  for (const [si, f] of Object.entries(c.first || {})) { for (const k of subKeys(checks, si)) delete checks[k]; Object.assign(checks, f.checks); if (f.ck) ck[si] = true; else delete ck[si]; }
+  return {checks, ck};
+}
+function firstBack(c) {
+  if (!c.first) return;
+  const v = firstView(c); c.checks = v.checks; c.ck = v.ck;
+  for (const [si, f] of Object.entries(c.first)) { c.texts[si] = f.text; if (f.marks) c.marks[si] = f.marks; else delete c.marks[si]; if (f.segsOk) c.segsOk[si] = true; else delete c.segsOk[si]; }
+}
+/** all이면 물음 1부터, 아니면 지금 물음만 정답을 가리고 다시. */
+export function retry(all) {
+  const c = S.card; if (!c || !c.revealed) return;
+  keepText();
+  for (let si = all ? 0 : c.si; si <= c.si; si++) { keepFirst(c, si); clearSub(c, si); }
+  if (all) { c.si = 0; c.subDone = []; }
+  c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = []; c.peek = {};
+  c.writing = S.solve === 'type' || c.writing;
+  renderCard(); window.scrollTo(0, 0);
+  if (c.writing) $('#ta')?.focus();
+  toast((all ? '물음 1부터 다시 풀어요.' : '정답을 가렸어요. 다시 풀어 보세요.') + ' 기록은 처음 푼 것으로 남아요.');
+}
+ACT.retry = () => retry(false);
+ACT.retryAll = () => retry(true);
 
 /* ---------- AI 채점 ---------- */
 async function aiGrade() {
@@ -337,7 +382,7 @@ async function aiGrade() {
     c.aiMsg = String(res?.comment || '').slice(0, 240);
     const ms = C.marksFromSegs(text, res?.segs, c.keep[c.si]);
     if (ms) { c.marks[c.si] = ms; c.segsOk[c.si] = true; }
-    c.aiUsed = true; c.aiBusy = false;
+    if (!c.first?.[c.si]) c.aiUsed = true; c.aiBusy = false;
     if (S.card === c) reveal();
   } catch (e) {
     c.aiBusy = false; c.aiMsg = aiErrText(e?.code);
@@ -440,7 +485,7 @@ ACT.hintSave = () => {
 };
 ACT.hintReset = () => { if (!ready()) return; hintPut(null); closeSheet(); toast('원래 힌트로 돌렸어요.'); renderCard(); };
 
-/* ---------- 단축키: Space 정답 보기·다음, 1~4 = 10분·30분·1시간·4시간, 5~7 = 1일·3일·5일, H 힌트, M 메모 ---------- */
+/* ---------- 단축키: Space 정답 보기·다음, 1~4 = 10분·30분·1시간·4시간, 5~7 = 1일·3일·5일, H 힌트, M 메모, R 다시 풀기(Shift+R 물음 1부터) ---------- */
 export function cardKey(e) {
   const c = S.card; if (!c || S.view !== 'card') return;
   const q = qOf(c.key); if (!q) return;
@@ -455,4 +500,5 @@ export function cardKey(e) {
   else if (/^(Digit|Numpad)[1-7]$/.test(e.code) && c.revealed && last) { e.preventDefault(); choose(drillNow().inner ? null : PICKS[+e.code.slice(-1) - 1]); }
   else if (e.code === 'KeyH' && !c.revealed && c.hint < 3) { e.preventDefault(); ACT.hint(); }
   else if (e.code === 'KeyM') { e.preventDefault(); ACT.memo(); }
+  else if (e.code === 'KeyR' && c.revealed) { e.preventDefault(); retry(e.shiftKey); }
 }

@@ -332,13 +332,27 @@ await step('9. 내 키워드가 정답 글에서 칠해지고 메모가 새로 �
   return '칠한 낱말 ' + [...new Set(marks)].join(', ') + ' · 고친 두문자가 B에 보이고 원래대로 돌아감';
 });
 
-await step('10. 지난 내 답안(색 표시)이 다음에 정답을 열 때 보임', async () => {
+await step('10. 지난 내 답안(색 표시)이 다음에 정답을 열 때 보임, 다시 풀기(정답 가리고 다시, 기록은 처음 푼 것)', async () => {
   await open(pA, qBlank.key);
   await pA.click('[data-act=rev]'); await pA.waitForSelector('.past');
   const cls = await J(pA, () => [...document.querySelectorAll('.past .mk')].map(e => e.className.trim()));
   assert(cls.some(c => /q$/.test(c)) && cls.some(c => /x$/.test(c)), '지난 답안 색 ' + cls);
   await pA.screenshot({path: OUT + '/e10-past.png', fullPage: true});
-  return '지난 답안 표시 ' + cls.filter(c => / (o|x|q)$/.test(c)).length + '곳';
+  // 다시 풀기: 처음에는 항목 하나만 체크 → 정답 가리고 다시 → 모두 체크 → 1일. 기록(got)은 처음 것
+  const qR = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1 && (q.subs[0].answer || []).length >= 3);
+  await open(pA, qR.key); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
+  await J(pA, () => document.querySelector('.ans button.it').click());
+  await tap(pA, '#bar [data-act=retry]');
+  assert(await J(pA, () => !window.__jd.S.card.revealed && !document.querySelector('.ans') && !!document.querySelector('#bar [data-act=rev]')), '다시 풀기 뒤에도 정답이 보임');
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
+  await J(pA, () => { const n = document.querySelectorAll('.ans button.it').length; for (let i = 0; i < n; i++) document.querySelectorAll('.ans button.it')[i].click(); });
+  const head = await J(pA, () => document.getElementById('bcnt')?.textContent || '');
+  await tap(pA, '#bar [data-act=pick][data-i="4"]');
+  await waitFor(pA, k => window.__jd.st.recs[k]?.reps === 1 && window.__jd.store.pending() === 0, qR.key);
+  await sleep(500); // 저장이 끝나 다시 그려진 뒤 다음 단계로
+  const rr = await rec(pA, qR.key), h = rr.hist[rr.hist.length - 1];
+  assert(h.got === 1 && h.need >= 3 && /처음 1\//.test(head) && /다시 (\d+)\/\1/.test(head) && Object.keys(rr.miss || {}).length === h.need - 1, '다시 풀기 기록 ' + JSON.stringify([h.got, h.need, head, rr.miss]));
+  return '지난 답안 표시 ' + cls.filter(c => / (o|x|q)$/.test(c)).length + '곳 · 다시 풀기 "' + head + '" → 기록 ' + h.got + '/' + h.need;
 });
 
 let backupFile = '';
@@ -349,7 +363,7 @@ await step('11. 백업 파일을 내려받아 빈 계정에 복원하면 기록�
   await pA.waitForSelector('[data-act=bkYes]');
   for (let i = 0; i < 50 && !fs.readdirSync(dl).some(f => /^jidosa2_backup_\d{12}\.json$/.test(f)); i++) await sleep(200);
   backupFile = path.join(dl, fs.readdirSync(dl).find(f => /^jidosa2_backup_\d{12}\.json$/.test(f)));
-  await pA.click('[data-act=bkYes]'); await waitFor(pA, () => window.__jd.S.set.lastBackupAt > 0);
+  await press(pA, '[data-act=bkYes]'); await waitFor(pA, () => window.__jd.S.set.lastBackupAt > 0);
   const bk = JSON.parse(fs.readFileSync(backupFile, 'utf8'));
   assert(bk.app_version && bk.created_ms && !JSON.stringify(bk).includes('aiKey'), '백업 머리 또는 API 키');
   const C1 = await device('C'), pC = await newPage(C1, errs, 'C');

@@ -187,7 +187,7 @@ details.grp>summary{cursor:pointer;font-size:.875rem;font-weight:700;color:var(-
 .bb .wide{flex:1}
 .cntl{color:var(--mute);font-size:.875rem;white-space:nowrap}
 .sug{margin:0 0 8px;font-size:.875rem;color:var(--mute);display:flex;justify-content:space-between;align-items:center;gap:8px}
-.sug .lnk{min-height:36px}
+.sug .lnk{min-height:36px}.sug .rtr{display:flex;gap:2px;flex:none}.sug .rtr .lnk{font-size:.8125rem;padding:0 6px}
 /* 시간 단추: 좁은 화면은 두 줄(위 1일·3일·5일·더보기, 아래 엄지 쪽 10분·30분·1시간·4시간), 600 이상은 한 줄 */
 .tb{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .tbtn{min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--bg);font:inherit;font-size:1rem;font-weight:800;cursor:pointer;padding:4px 2px;white-space:nowrap}
