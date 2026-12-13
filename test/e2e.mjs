@@ -130,7 +130,7 @@ await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답�
   return '물음 화면 ' + bad.n + '개 확인, 두문자가 있는 물음 화면 ' + bad.nm + '개';
 });
 
-await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 시간을 고르면 저장되고 새로 고쳐도 남음', async () => {
+await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 시간을 고르면 저장되고 새로 고쳐도 남음, 오늘 화면 회독 막대·문항 지도에 반영', async () => {
   await solve(pA, qDan.key, '3일');
   await solve(pA, qCom.key, '1일', 1);
   await solve(pA, qBlank.key, '5일', 'all', {peek: true});
@@ -142,6 +142,10 @@ await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 시간을 고�
   await waitFor(pA, () => window.__jd?.store.allReady() && window.__jd.st.qs?.length === 270, null, 20000);
   const got = await J(pA, ks => ks.map(k => window.__jd.st.recs[k]?.r3?.length || 0), [qDan.key, qCom.key, qBlank.key, qEssay.key]);
   assert(got.every(x => x === 1), '새로 고친 뒤 기록 ' + got);
+  await go(pA, '#today'); await waitFor(pA, () => document.querySelector('.qmap .pgc'));
+  const pv = await J(pA, () => ({h: document.querySelector('.pgr .pgh')?.innerText.replace(/\s+/g, ' '), seg: [...document.querySelector('.pgr .pgb').children].map(s => s.className),
+    sq: [0, 1, 2, 3].map(k => document.querySelectorAll('.qmap .pgc .q' + k).length), pace: document.querySelector('.pace')?.innerText || ''}));
+  assert(/1회독 ?1% ?4\/270/.test(pv.h) && pv.seg.join() === 's-later,s-tmr,s-now' && pv.sq.join() === '266,4,0,0' && /하루 평균/.test(pv.pace), '회독 현황 ' + JSON.stringify(pv));
   const c = await rec(pA, qCom.key);
   return `공통 문항 mode=${c.mode}, 단답 step=${(await rec(pA, qDan.key)).step}`;
 });

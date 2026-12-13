@@ -229,6 +229,24 @@ export function dayFirstPick(rec) {
   const d = H[H.length - 1].d;
   return pOf(H.find(h => h.d === d));
 }
+/**
+ * 회독 진도(오늘 화면): 회독마다(문항을 공부한 1·2·3번째 날) 그날 처음 고른 시간 묶음별 문항 수,
+ * 최근 7일(오늘 포함) 동안 채운 회독 칸으로 잰 속도, 3회독 끝 예상일, 시험 전날까지 끝내는 데 필요한 하루 문항 수.
+ */
+export function progressOf(qs, recs, set, nowMs) {
+  const td = dayOf(nowMs, set.dayStart), from = addDays(td, -6), total = qs.length;
+  const rows = [0, 1, 2].map(() => ({n: 0, now: 0, tmr: 0, later: 0})), days = new Set();
+  let filled = 0, week = 0;
+  for (const q of qs) {
+    const rec = recs[q.key];
+    r3Of(rec).slice(0, 3).forEach((x, i) => { const b = bucketOf(pOf(x)); rows[i].n++; if (b) rows[i][b]++; filled++; if (x.d >= from && x.d <= td) week++; });
+    for (const h of rec?.hist || []) if (h.d >= from && h.d <= td) days.add(h.d);
+  }
+  const left = total * 3 - filled, rate = week / 7, examLeft = diffDays(td, set.examDate);
+  const need = left && examLeft > 0 ? Math.ceil(left / examLeft) : 0; // 오늘부터 시험 전날까지
+  const finish = left && rate > 0 ? addDays(td, Math.ceil(left / rate)) : '';
+  return {total, rows, filled, left, week, rate, days: days.size, need, finish, examLeft};
+}
 export const hm = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 
 /* ---------- 오늘 할 것 ---------- */

@@ -219,3 +219,25 @@ test('두문자 물음마다(물음 표시)·공통 문항 형·힌트 고치기
   assert.equal(C.hintKey(q4, 0, '지침형'), '0:지침형');
   assert.notEqual(C.hintKey(q4, 0, '규칙형'), C.hintKey(q4, 0, '지침형'));
 });
+
+test('회독 진도: 회독마다 수·묶음, 최근 7일 속도, 3회독 끝 예상, 필요한 하루 문항 수', () => {
+  const set = set0({examDate: '2027-01-30'}), now = T('2026-12-13T10:00');
+  const qs = [{key: 'a'}, {key: 'b'}, {key: 'c'}, {key: 'd'}];
+  const recs = {
+    a: {r3: [{d: '2026-12-01', p: 10}, {d: '2026-12-08', p: 1440}, {d: '2026-12-12', p: 4320}], hist: [{d: '2026-12-12', p: 4320}]},
+    b: {r3: [{d: '2026-12-10', p: 60}, {d: '2026-12-13', p: 2880}], hist: [{d: '2026-12-10', p: 60}, {d: '2026-12-13', p: 2880}]},
+    c: {r3: [{d: '2026-12-13', p: 10}], hist: [{d: '2026-12-13', p: 10}, {d: '2026-12-13', p: 30}]},
+  };
+  const P = C.progressOf(qs, recs, set, now);
+  assert.deepEqual(P.rows, [{n: 3, now: 3, tmr: 0, later: 0}, {n: 2, now: 0, tmr: 1, later: 1}, {n: 1, now: 0, tmr: 0, later: 1}]);
+  assert.equal(P.left, 6); // 4문항 × 3 − 채운 6칸
+  assert.equal(P.week, 5); // 12-07~12-13에 채운 칸(12-01은 밖)
+  assert.equal(P.days, 3); // 공부한 날 12-10·12-12·12-13
+  assert.equal(P.examLeft, 48);
+  assert.equal(P.need, 1); // 6칸 ÷ 48일
+  assert.equal(P.finish, '2026-12-22'); // 6 ÷ (5/7) = 8.4 → 9일 뒤
+  const done = C.progressOf([{key: 'a'}], {a: recs.a}, set, now);
+  assert.equal(done.left, 0); assert.equal(done.finish, ''); assert.equal(done.need, 0);
+  const idle = C.progressOf(qs, {a: {r3: [{d: '2026-11-01', p: 10}], hist: [{d: '2026-11-01', p: 10}]}}, set, now);
+  assert.equal(idle.rate, 0); assert.equal(idle.finish, ''); assert.equal(idle.need, Math.ceil(11 / 48));
+});

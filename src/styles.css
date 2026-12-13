@@ -63,6 +63,15 @@ table.rt{border-collapse:collapse;width:100%;font-size:.9375rem}
 .rt th:first-child,.rt td:first-child{text-align:left}
 .rt td.b-now,.rt td.b-tmr,.rt td.b-later{font-weight:800}
 .weak li{grid-template-columns:minmax(0,1fr) auto}
+.pgr{margin:10px 0 12px}.pgh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px}.pgh span{color:var(--mute);font-size:.8125rem}.pgh .pgpc{font-size:1.25rem;color:var(--com);margin-right:5px}
+.pgb{height:14px;border-radius:7px;background:var(--panel);border:1px solid var(--line);overflow:hidden;display:flex}.pgb span{display:block;height:100%}
+.s-later{background:var(--o)}.s-tmr{background:var(--t)}.s-now{background:var(--x)}.s-none{background:var(--panel);border:1px solid var(--line)}
+.pgl{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.75rem;color:var(--mute);margin:2px 0 6px}.pgl i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px;box-sizing:border-box}
+.pace{background:var(--panel);border-radius:10px;padding:10px 12px;font-size:.875rem;line-height:1.6;margin:4px 0 8px}
+details.qmap{margin:18px 0 6px}details.qmap>summary{cursor:pointer;min-height:44px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding-top:8px}details.qmap>summary span{font-size:1.125rem;font-weight:800}details.qmap>summary small{color:var(--mute);font-size:.8125rem}
+.pgm{display:grid;grid-template-columns:38px minmax(0,1fr);align-items:center;width:100%;min-height:30px;padding:2px 0;background:none;border:0;border-radius:6px;text-align:left;cursor:pointer;color:inherit}.pgm:hover{background:var(--panel)}
+.pgm i{font-style:normal;font-size:.6875rem;font-weight:700;color:var(--mute)}.pgc{display:flex;flex-wrap:wrap;gap:2px}.pgc s{display:block;width:13px;height:13px;border-radius:3px;text-decoration:none}
+.q0{background:light-dark(#e3e8e6,#26323a)}.q1{background:light-dark(#9fd3da,#1d5a63)}.q2{background:light-dark(#3aa0ae,#2c8a97)}.q3{background:light-dark(#0d5560,#8fdbe6)}
 .bar2{height:6px;border-radius:3px;background:var(--panel);overflow:hidden;margin-top:4px}
 .bar2 span{display:block;height:100%;background:var(--o)}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border-radius:12px;padding:4px;margin:12px 0 4px}
