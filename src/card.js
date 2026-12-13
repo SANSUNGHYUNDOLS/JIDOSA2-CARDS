@@ -79,7 +79,7 @@ function hintHtml(c, q, m) {
   const L = [], kw = st.notes[c.key]?.kw || [];
   const first = t => { const b = /^([ㄱ-ㅎ]):\s*(.*)$/.exec(t); return b ? b[1] + ' ' + b[2].slice(0, 1) + '…' : t.slice(0, 2) + '…'; };
   if (c.hint >= 1) { if (kw.length) L.push(['내 키워드', kw.join(' · ')]); L.push(['두문자', q.mnem || '이 문항은 두문자가 없어요']); }
-  if (c.hint >= 2) L.push(['핵심어', q.kword || '없음']); // q.key는 기록 번호라 쓰지 않는다
+  if (c.hint >= 2) L.push(['핵심어', C.kwordOf(q, c.si, c.mode) || '없음']); // 지금 물음(공통 문항은 지금 형)의 핵심어만
   if (c.hint >= 3) L.push(['첫 글자', m.rel.slice(0, m.req).map(it => first(it.t)).join(' · ')]);
   return '<div class="hint">' + L.map(([a, b]) => `<p><b>${a}</b>${esc(b)}</p>`).join('') + '</div>';
 }

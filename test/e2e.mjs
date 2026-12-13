@@ -101,12 +101,15 @@ await step('1. 로그인과 문항 불러오기(가상 기기 A)', async () => {
   return t;
 });
 
-await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답이 없음(공통은 두 형 모두)', async () => {
+await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답이 없음, 핵심어 힌트는 물음마다(공통은 두 형 모두)', async () => {
   const bad = await J(pA, () => {
     const {st, card, S} = window.__jd, out = []; let n = 0;
     for (const q of st.qs) for (const mode of (q.kind === '공통' ? ['규칙형', '지침형'] : [null])) {
       card.openOne(q.key); if (mode) S.card.mode = mode; card.renderCard();
       for (let si = 0; si < q.subs.length; si++) {
+        S.card.hint = 3; card.renderCard(); // 힌트 3단계까지 열어 핵심어가 이 물음 것만인지 본다
+        const hk = [...document.querySelectorAll('.hint p')].find(p => p.querySelector('b')?.textContent === '핵심어');
+        if (!hk || /물음\s*\d/.test(hk.textContent) || hk.textContent === '핵심어없음') out.push(q.no + ' ' + (mode || '') + ' 물음' + si + ' 핵심어 힌트');
         const pre = document.getElementById('app').innerText;
         card.reveal(); n++;
         const t = document.getElementById('app').innerText + ' ' + document.getElementById('bar').innerText;

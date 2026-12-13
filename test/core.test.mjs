@@ -159,6 +159,14 @@ test('제미나이 검수 반영: 핵심어 칸·고를 수·표시 값·답안 
   assert.equal(qA.key, '공통-규-38-01');
   assert.ok(qA.kword.startsWith('타워크레인'));
   assert.ok(QS.every(q => q.kword !== q.key));
+  // 핵심어는 물음마다(여러 물음 151문항 모두 나뉨), 공통 문항은 다른 형 조각을 뺌
+  for (const q of QS.filter(x => x.subs.length > 1)) q.subs.forEach((_, si) => { const k = C.kwordOf(q, si, null); assert.ok(k && !/물음\s*\d/.test(k), q.no + ' 물음' + (si + 1)); });
+  const qb = Q('A-공통-규-별4-01');
+  assert.equal(C.kwordOf(qb, 1, null), '굴러 떨어짐·지반 붕괴 방지를 위한 지형 및 지반 상태');
+  const qc = Q('A-가설-규-63-01');
+  assert.ok(C.kwordOf(qc, 1, '규칙형').includes('[규]') && !C.kwordOf(qc, 1, '규칙형').includes('[지]'));
+  assert.ok(C.kwordOf(qc, 1, '지침형').includes('[지]') && !C.kwordOf(qc, 1, '지침형').includes('[규]'));
+  assert.equal(C.kwordOf(qA, 0, null), qA.kword);
   // 'N가지만 쓰면 됨'은 항목보다 적게 써도 될 때만
   const q4 = {no: 'X-a-b-1-01', subs: [{q: '물음', answer: [{t: 'a'}, {t: 'b'}, {t: 'c'}, {t: 'd'}], n: 5}]};
   let m = C.subModel(q4, 0, null); assert.equal(m.req, 4); assert.equal(m.n, 0);

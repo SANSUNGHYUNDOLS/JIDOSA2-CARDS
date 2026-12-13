@@ -67,6 +67,23 @@ export const otherMode = m => m === '지침형' ? '규칙형' : '지침형';
 /** 공통 문항을 반대 형(stem_src가 아닌 형)으로 내는가. */
 export const isAlt = (q, mode) => isCommon(q) && !!mode && !!q.stem_src && mode !== q.stem_src;
 export const stemOf = (q, mode) => (isAlt(q, mode) && q.alt) ? q.alt : q.stem;
+/**
+ * 핵심어 힌트를 물음마다 나눈다. basic.json의 key 글은 물음이 여럿이면 '물음1 … / 물음2 …'(사이는 ' / ' 또는 ' · ')로 적혀 있다.
+ * 공통 문항은 다른 형의 조각([규] 또는 [지]로 시작)을 뺀다.
+ */
+export function kwordOf(q, si, mode) {
+  const t = String(q.kword || '');
+  let part = t;
+  if (q.subs.length > 1) {
+    const re = /(?:^|\s+[\/·]\s+)물음\s*(\d+)\s*/g, idx = []; let m;
+    while ((m = re.exec(t))) idx.push({n: +m[1], s: m.index, e: re.lastIndex});
+    const hit = idx.find(x => x.n === si + 1);
+    if (hit) { const nx = idx.find(x => x.s > hit.s); part = t.slice(hit.e, nx ? nx.s : t.length).trim(); }
+    else if (idx.length) part = '';
+  }
+  if (isCommon(q) && mode) { const other = mode === '지침형' ? '[규]' : '[지]'; part = part.split(/\s+\/\s+/).filter(p => !p.startsWith(other)).join(' / '); }
+  return part;
+}
 export const subQ = (q, si, mode) => { const s = q.subs[si]; return (isAlt(q, mode) && s.alt_q) ? s.alt_q : s.q; };
 
 export function subModel(q, si, mode) {
