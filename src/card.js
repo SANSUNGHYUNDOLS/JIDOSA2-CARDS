@@ -17,7 +17,12 @@ export const saveSess = () => sess.set('s', S.sess ? {sess: S.sess, card: S.card
 
 /* ---------- 묶음 시작 ---------- */
 export function startToday() { S.sess = {kind: 'today', done: [], at: now()}; nextCard(); }
-export function startPick(keys, title) { S.sess = {kind: 'pick', keys, qi: 0, done: [], title: title || '골라 보기'}; nextCard(); }
+export function startPick(keys, title) {
+  const o = C.resumeOrder(keys, st.recs, today()); // 오늘 이미 본 문항은 맨 뒤로(본 순서대로): 나갔다 다시 풀면 이어서
+  S.sess = {kind: 'pick', keys: o.keys, qi: 0, done: [], title: title || '골라 보기'};
+  if (o.moved && o.moved < o.keys.length) toast('오늘 이미 본 ' + o.moved + '문항은 맨 뒤로 보냈어요.');
+  nextCard();
+}
 export function startDrill() { S.sess = {kind: 'drill', done: []}; nextCard(); }
 export function openOne(key) { S.sess = {kind: 'one', keys: [key], qi: 0, done: []}; nextCard(); }
 

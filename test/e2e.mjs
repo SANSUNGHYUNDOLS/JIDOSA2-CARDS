@@ -542,6 +542,38 @@ await step('15. 골라 보기: 오늘·어제·그제 본 문항 묶음(개수 �
   return `오늘 ${want[0].length} · 어제 ${want[1].length} · 그제 ${want[2].length}문항, 어제 묶음으로 풀기 시작`;
 });
 
+await step('16. 골라 보기 이어 풀기: 오늘 이미 본 문항은 맨 뒤로(본 순서대로)', async () => {
+  // 오늘 안 본 한 물음짜리 문항 셋. 첫째에는 화면 쪽 기록에만 '오늘 5분 전에 봄'을 덧붙인다(저장하지 않음).
+  const K = await J(pA, () => {
+    const {st, C, S} = window.__jd, n = window.CLAUDE_STUB_NOW(), td = C.dayOf(n, S.set.dayStart);
+    const ks = st.qs.filter(q => q.subs.length === 1 && !(st.recs[q.key]?.hist || []).some(h => h.d === td)).slice(0, 3).map(q => q.key);
+    window.__keep16 = st.recs[ks[0]] || null;
+    const r0 = st.recs[ks[0]] || {key: ks[0], reps: 0};
+    st.recs[ks[0]] = Object.assign({}, r0, {hist: [...(r0.hist || []), {d: td, p: 10}], at: n - 5 * 60000});
+    return ks;
+  });
+  const start = async () => {
+    await J(pA, ks => window.__jd.card.startPick(ks, '시험 묶음'), K);
+    await waitFor(pA, () => window.__jd.S.sess?.kind === 'pick' && window.__jd.S.card); await cardReady(pA);
+    return J(pA, () => ({keys: window.__jd.S.sess.keys, cur: window.__jd.S.card.key, toast: document.getElementById('toast')?.textContent || ''}));
+  };
+  const s1 = await start();
+  assert(JSON.stringify(s1.keys) === JSON.stringify([K[1], K[2], K[0]]) && s1.cur === K[1], '처음 순서 ' + JSON.stringify(s1));
+  assert(/오늘 이미 본 1문항은 맨 뒤로/.test(s1.toast), '안내 ' + s1.toast);
+  // 지금 문항을 10분으로 고르고, 나갔다가 같은 묶음을 다시 시작한다.
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  const before = (await rec(pA, K[1]))?.reps || 0;
+  await pA.click(pickSel('10분')); await waitFor(pA, ([k, b]) => (window.__jd.st.recs[k]?.reps || 0) > b, [K[1], before]);
+  await waitFor(pA, k => window.__jd.S.card?.key === k, K[2]);
+  await J(pA, () => { const {S} = window.__jd; S.sess = null; S.card = null; }); await go(pA, '#today');
+  const s2 = await start();
+  assert(JSON.stringify(s2.keys) === JSON.stringify([K[2], K[0], K[1]]) && s2.cur === K[2], '다시 시작 순서 ' + JSON.stringify(s2));
+  assert(/오늘 이미 본 2문항은 맨 뒤로/.test(s2.toast), '안내 ' + s2.toast);
+  await J(pA, k => { const {st, S} = window.__jd; if (window.__keep16) st.recs[k] = window.__keep16; else delete st.recs[k]; S.sess = null; S.card = null; }, K[0]);
+  await go(pA, '#today');
+  return '처음 [안 본 2 → 오늘 본 1], 하나 풀고 다시 시작 [안 본 1 → 오늘 본 2(본 순서)]';
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();

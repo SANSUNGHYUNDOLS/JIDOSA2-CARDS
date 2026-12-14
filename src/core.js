@@ -216,6 +216,15 @@ export function applyRound(rec0, ctx) {
   r.hist = [...(rec0?.hist || []), histEntry(dayOf(ctx.now, ctx.set.dayStart), ctx)].slice(-40);
   return r;
 }
+/**
+ * 골라 보기 묶음 순서(사용자 요청 2026-12-14: 나갔다 다시 풀면 이어서). 오늘(하루 시작 기준) 이미 본 문항은 맨 뒤로 보내고,
+ * 그 안에서는 먼저 본 것부터(기록 at). 나머지는 고른 순서 그대로. moved = 뒤로 보낸 수.
+ */
+export function resumeOrder(keys, recs, today) {
+  const seen = k => (recs[k]?.hist || []).some(h => h.d === today);
+  const rest = keys.filter(k => !seen(k)), done = keys.filter(seen).sort((x, y) => (recs[x]?.at || 0) - (recs[y]?.at || 0));
+  return {keys: [...rest, ...done], moved: done.length};
+}
 /** 1·2·3회독 칸: 서로 다른 날짜에 처음 고른 시간 3개({d, p}, 옛 기록은 {d, v}). */
 export function r3Of(rec) {
   if (Array.isArray(rec?.r3)) return rec.r3;

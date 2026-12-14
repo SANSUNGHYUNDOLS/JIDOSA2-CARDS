@@ -283,3 +283,15 @@ test('AI 채점: 기본 모델 하루 한도면 보조 모델로, 그날은 기�
   assert.equal(C.normSettings({}).aiFallback, 'gemini-3.5-flash-lite');
   assert.equal(C.normSettings({aiFallback: ' '}).aiFallback, '');
 });
+
+test('골라 보기 이어 풀기: 오늘 이미 본 문항은 맨 뒤로, 먼저 본 것부터', () => {
+  const td = '2026-12-14', yd = '2026-12-13';
+  const recs = {
+    a: {hist: [{d: yd, p: 1440}, {d: td, p: 10}], at: 3000},
+    b: {hist: [{d: yd, p: 1440}], at: 500},
+    c: {hist: [{d: td, p: 10}], at: 1000},
+  };
+  assert.deepEqual(C.resumeOrder(['a', 'b', 'c', 'd'], recs, td), {keys: ['b', 'd', 'c', 'a'], moved: 2});
+  assert.deepEqual(C.resumeOrder(['b', 'd'], recs, td), {keys: ['b', 'd'], moved: 0});
+  assert.deepEqual(C.resumeOrder(['a', 'c'], recs, td), {keys: ['c', 'a'], moved: 2}); // 모두 오늘 본 묶음(오늘 본 문항): 먼저 본 것부터
+});
