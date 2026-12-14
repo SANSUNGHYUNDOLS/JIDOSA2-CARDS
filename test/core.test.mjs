@@ -295,3 +295,13 @@ test('골라 보기 이어 풀기: 오늘 이미 본 문항은 맨 뒤로, 먼�
   assert.deepEqual(C.resumeOrder(['b', 'd'], recs, td), {keys: ['b', 'd'], moved: 0});
   assert.deepEqual(C.resumeOrder(['a', 'c'], recs, td), {keys: ['c', 'a'], moved: 2}); // 모두 오늘 본 묶음(오늘 본 문항): 먼저 본 것부터
 });
+
+test('메모 보기: 글머리표·문단 나누기, 그림 크기 줄이기', () => {
+  assert.deepEqual(C.memoBlocks('첫 줄\n둘째 줄\n- 가지 하나\n• 가지 둘\n\n  들여 쓴 줄  \n-5℃ 이하\n* 별표'), [
+    {p: '첫 줄\n둘째 줄'}, {ul: ['가지 하나', '가지 둘']}, {p: '  들여 쓴 줄\n-5℃ 이하'}, {ul: ['별표']}]);
+  assert.deepEqual(C.memoBlocks(''), []);
+  assert.deepEqual(C.memoBlocks('\r\n\r\n·  가운뎃점\r\n'), [{ul: ['가운뎃점']}]);
+  assert.deepEqual(C.fitSize(4000, 3000, 2000), {w: 2000, h: 1500});
+  assert.deepEqual(C.fitSize(1080, 2340, 2000), {w: 923, h: 2000});
+  assert.deepEqual(C.fitSize(800, 600, 2000), {w: 800, h: 600}); // 작은 그림은 키우지 않음
+});

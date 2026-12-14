@@ -259,3 +259,37 @@ body:has(#upd:not([hidden])) #net{top:calc(96px + var(--fsadd))} /* 새 판 띠�
   #tabs .wrap{max-width:760px}
 }
 @media (max-width:359px){.today b{font-size:1.375rem}.dd b{font-size:2.5rem}}
+/* 내 메모 보기·그림(2026-12-14) */
+.memo h3 button{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.mtx p{margin:4px 0;white-space:pre-wrap;line-height:1.75}
+.mtx ul{margin:4px 0;padding-left:1.3em;line-height:1.75}
+.mtx li{margin:2px 0}
+.memov{margin-top:6px}
+.memov .kws{margin:8px 0}
+.saved{color:var(--ok);font-weight:700;font-size:.875rem;margin:4px 0}
+.imv{border-top:1px solid var(--line);margin-top:12px}
+.imv h3{font-size:.875rem;margin:10px 0 2px;color:var(--t)}
+.imv .itx{font-size:.8125rem;color:var(--mute);margin:8px 0 2px}
+.imv .imm{margin:0 0 6px;white-space:pre-wrap}
+.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin:8px 0}
+.pics.sm{grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px}
+.pics.big{grid-template-columns:1fr}
+.pics.edit:empty{display:none}
+.pic{position:relative;display:block;min-width:0}
+.pic .pv{display:block;width:100%;aspect-ratio:1;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);cursor:zoom-in}
+.pic img{display:block;width:100%;height:100%;object-fit:cover}
+.pic img:not([src]){visibility:hidden}
+.pics.big .pv{aspect-ratio:auto;background:#fff}
+.pics.big img{height:auto;max-height:70vh;object-fit:contain}
+.pic.miss img{display:none}
+.pic.miss .pv::after{content:'그림을 못 불러왔어요';display:grid;place-items:center;min-height:72px;height:100%;font-size:.75rem;color:var(--mute);padding:4px;text-align:center}
+.pic .del{position:absolute;top:-8px;right:-8px;width:36px;height:36px;border-radius:50%;border:2px solid var(--bg);background:var(--x);color:#fff;font-weight:800;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+#pv{position:fixed;inset:0;z-index:30;background:#000;display:flex;flex-direction:column;color:#fff}
+.pvbar{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px}
+.pvbar .pvn{margin-right:auto;font-weight:700}
+.pvbar button{min-height:44px;min-width:48px;border-radius:12px;border:1px solid rgba(255,255,255,.4);background:none;color:#fff;font:inherit;font-weight:700;padding:0 12px;cursor:pointer}
+.pvbox{flex:1;min-height:0;position:relative;overflow:auto}
+.pvbox img{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;background:#fff}
+#pv.z .pvbox img{position:static;max-width:none;max-height:none;margin:0;height:auto}
+.pvp,.pvq{position:absolute;top:50%;transform:translateY(-50%);min-width:48px;min-height:72px;border:0;border-radius:12px;background:rgba(0,0,0,.5);color:#fff;font-size:2rem;cursor:pointer}
+.pvp{left:6px}.pvq{right:6px}

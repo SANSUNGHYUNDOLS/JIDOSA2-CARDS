@@ -2,7 +2,7 @@
 import {initializeApp} from 'firebase/app';
 import {initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, signInWithEmailAndPassword, signOut, onAuthStateChanged, connectAuthEmulator} from 'firebase/auth';
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, doc, collection, onSnapshot,
-  setDoc, deleteDoc, getDocsFromCache, getDocs, writeBatch, terminate, clearIndexedDbPersistence} from 'firebase/firestore';
+  setDoc, deleteDoc, getDoc, getDocFromCache, getDocsFromCache, getDocs, writeBatch, terminate, clearIndexedDbPersistence, Bytes} from 'firebase/firestore';
 import {CONFIG} from './config.js';
 import {b64u, flatten} from './core.js';
 import {now} from './clock.js';
@@ -16,7 +16,7 @@ export const st = {
   recs: {}, notes: {}, ans: {}, settingsRaw: null, drill: null,
   ready: {rec: false, note: false, ans: false, app: false},
   server: {rec: false, note: false, ans: false, app: false},
-  pend: {rec: 0, note: 0, ans: 0, app: 0, bank: 0},
+  pend: {rec: 0, note: 0, ans: 0, app: 0, bank: 0, pic: 0},
   bankMeta: undefined, bankVer: '', qs: null, qmap: {}, bankState: 'wait', bankErr: '',
   online: navigator.onLine, lastErr: ''
 };
@@ -172,6 +172,58 @@ export function delApp(id) {
   return deleteDoc(doc(...P('app', id))).then(() => true, fail(id));
 }
 
+/* ---------- 내 메모의 그림 ----------
+ * 그림은 pic 모음에 한 장씩 둔다(줄인 webp, 문서 한도 1MB 아래). 모음을 통째로 듣지 않고 보일 때 한 장씩 읽는다.
+ * 한 번 올린 그림은 바꾸지 않으므로 기기에 있는 사본을 먼저 쓴다. 메모(note)의 pics 칸이 순서와 크기를 가진다. */
+const picUrl = new Map(); // id → objectURL(받음) 또는 Promise(받는 중)
+export const picNewId = () => 'p' + now().toString(36) + Math.random().toString(36).slice(2, 8);
+export function putPic(id, o) {
+  if (!st.uid || !allReady()) return Promise.resolve(false);
+  picUrl.set(id, URL.createObjectURL(new Blob([o.u8], {type: o.mime})));
+  st.pend.pic++; emit('pend');
+  return setDoc(doc(...P('pic', id)), {key: o.key, mime: o.mime, w: o.w, h: o.h, size: o.u8.length, data: Bytes.fromUint8Array(o.u8), at: now()})
+    .then(() => true, fail('pic')).finally(() => { st.pend.pic = Math.max(0, st.pend.pic - 1); emit('pend'); });
+}
+export function delPic(id) {
+  if (!st.uid || !allReady()) return Promise.resolve(false);
+  const u = picUrl.get(id); if (typeof u === 'string') URL.revokeObjectURL(u);
+  picUrl.delete(id);
+  return deleteDoc(doc(...P('pic', id))).then(() => true, fail('pic'));
+}
+async function picDoc(id) {
+  const ref = doc(...P('pic', id));
+  let s = null;
+  try { s = await getDocFromCache(ref); } catch (e) {}
+  if (!s?.exists()) { try { s = await getDoc(ref); } catch (e) { s = null; } }
+  const d = s?.exists() ? s.data() : null;
+  return d?.data ? d : null;
+}
+/** 그림 주소(objectURL). 이 기기에 있으면 바로, 없으면 서버에서 받는다. 못 받으면 ''(다음에 다시 시도). */
+export function picSrc(id) {
+  const v = picUrl.get(id);
+  if (typeof v === 'string') return Promise.resolve(v);
+  if (v) return v;
+  const p = picDoc(id).then(d => {
+    if (!d) { picUrl.delete(id); return ''; }
+    const url = URL.createObjectURL(new Blob([d.data.toUint8Array()], {type: d.mime || 'image/webp'}));
+    picUrl.set(id, url); return url;
+  }, () => { picUrl.delete(id); return ''; });
+  picUrl.set(id, p);
+  return p;
+}
+/** 백업에 넣을 그림 {id: {key, mime, w, h, b64}}. 메모가 가리키는 그림만. miss = 이 기기에 없고 서버에서도 못 받은 장 수. */
+export async function backupPics() {
+  const ids = new Set();
+  for (const n of Object.values(st.notes)) for (const p of n.pics || []) if (p?.id) ids.add(p.id);
+  const pics = {}; let miss = 0;
+  for (const id of ids) {
+    const d = await picDoc(id).catch(() => null);
+    if (d) pics[id] = {key: d.key, mime: d.mime, w: d.w, h: d.h, b64: d.data.toBase64()}; else miss++;
+  }
+  return {pics, miss};
+}
+export const picCount = noteMap => Object.values(noteMap || {}).reduce((a, n) => a + (n?.pics || []).length, 0);
+
 /* ---------- 문항 불러오기(3-3장) ---------- */
 async function sha12(text) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -230,11 +282,22 @@ export async function restore(j) {
   for (const col of ['rec', 'note', 'ans']) for (const o of Object.values(j[col] || {})) if (o?.key) ops.push([doc(...P(col, b64u(String(o.key)))), Object.assign({}, o, {at: atOf(loc[col][o.key])})]);
   if (j.app?.settings) ops.push([doc(...P('app', 'settings')), Object.assign({}, j.app.settings, {aiKey: st.settingsRaw?.aiKey || '', at: atOf(st.settingsRaw)})]);
   if (j.app?.drill) ops.push([doc(...P('app', 'drill')), Object.assign({}, j.app.drill, {at: atOf(st.drill)})]);
-  const waits = [];
+  const waits = [], commit = b => b.commit().then(() => true, e => { fail('restore')(e); return false; });
   for (let i = 0; i < ops.length; i += 400) {
     const b = writeBatch(db);
     for (const [ref, o] of ops.slice(i, i + 400)) b.set(ref, o);
-    waits.push(b.commit().then(() => true, e => { fail('restore')(e); return false; }));
+    waits.push(commit(b));
   }
-  return {count: ops.length, done: Promise.all(waits).then(a => a.every(Boolean))};
+  // 그림: 한 묶음 4MB 안으로(쓰기 요청 한도 10MiB)
+  let pb = null, sz = 0, np = 0;
+  for (const [id, x] of Object.entries(j.pic || {})) {
+    if (!x?.b64 || !x.key || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) continue;
+    let data; try { data = Bytes.fromBase64String(String(x.b64)); } catch (e) { continue; }
+    const size = data.toUint8Array().length;
+    if (!pb || sz + size > 4e6) { if (pb) waits.push(commit(pb)); pb = writeBatch(db); sz = 0; }
+    pb.set(doc(...P('pic', id)), {key: String(x.key), mime: /^image\/(webp|jpeg|png)$/.test(x.mime) ? x.mime : 'image/webp', w: Number(x.w) || 0, h: Number(x.h) || 0, size, data, at: t});
+    sz += size; np++;
+  }
+  if (pb) waits.push(commit(pb));
+  return {count: ops.length + np, pics: np, done: Promise.all(waits).then(a => a.every(Boolean))};
 }

@@ -160,6 +160,7 @@ await step('4. 가상 기기 B: 기록·메모·답안이 다른 기기에 나�
   const kw = qDan.subs[0].answer[0].t.split(/[\s:·,]+/).filter(w => w.length >= 2)[0];
   await pB.type('#mkw', kw + ', 시험키워드'); await pB.type('#mmemo', 'B에서 쓴 메모');
   await pB.click('[data-act=memoSide][data-v=q]'); await pB.click('[data-act=memoSave]');
+  await pB.waitForSelector('[data-act=memoEdit]'); // 저장하면 보기 화면
   await waitFor(pA, k => window.__jd.st.notes[k]?.memo === 'B에서 쓴 메모', qDan.key, 15000);
   await go(pB, '#today'); await press(pB, '[data-act=solve][data-v=type]');
   const ans = qCom; // 판정한 문항 하나 더(공통, 규칙형/지침형)
@@ -318,7 +319,8 @@ await step('9. 내 키워드가 정답 글에서 칠해지고 메모가 새로 �
   assert(more.includes(HW) && /고침/.test(more) && /원래/.test(more), '외우는 법에 고친 두문자가 안 보임: ' + more.slice(0, 120));
   const nd = await J(pA, k => window.__jd.st.notes[k], qDan.key);
   assert(nd.memo === 'B에서 쓴 메모' && nd.kw.length >= 1 && !nd.hints['0'].k && !nd.hints['0'].f, '힌트를 고치다 메모나 다른 칸이 바뀜');
-  await tap(pA, '[data-act=memo]'); await pA.waitForSelector('#mmemo'); await tap(pA, '[data-act=memoSave]'); // 메모를 다시 저장해도 고친 힌트는 남음
+  await tap(pA, '[data-act=memo]'); await tap(pA, '[data-act=memoEdit]'); await pA.waitForSelector('#mmemo'); await tap(pA, '[data-act=memoSave]'); // 메모를 다시 저장해도 고친 힌트는 남음
+  await tap(pA, '[data-act=memoClose]'); await waitFor(pA, () => !window.__jd.S.sheet);
   await new Promise(r => setTimeout(r, 300));
   assert(await J(pA, ([k, v]) => window.__jd.st.notes[k]?.hints?.['0']?.m === v, [qDan.key, HW]), '메모 저장이 고친 힌트를 지움');
   await waitFor(pB, ([k, v]) => window.__jd.st.notes[k]?.hints?.['0']?.m === v, [qDan.key, HW], 15000);
@@ -458,6 +460,8 @@ await step('13. 데이터는 글자로만 들어가고(innerHTML에 그대로 �
   await sleep(500);
   const x = await J(pA, () => ({xss: window.__xss, t: document.querySelector('.side .memo')?.textContent || '', img: !!document.querySelector('.side .memo img')}));
   assert(!x.xss && !x.img && x.t.includes('<img'), 'XSS ' + JSON.stringify(x));
+  const v = await J(pA, () => ({t: document.getElementById('sheet').textContent, img: document.querySelectorAll('#sheet img').length, b: document.querySelectorAll('#sheet .kws b').length}));
+  assert(v.t.includes('<img') && v.t.includes('<b>굵게</b>') && !v.img && !v.b, '보기 화면 XSS ' + JSON.stringify(v));
   await go(pA, '#today'); await sleep(1500);
   const snap = async () => { const o = {}; for (const c of ['rec', 'note', 'ans', 'app', 'bank']) for (const d of await listDocs(UID, c)) o[d.name] = d.updateTime; return o; };
   const before = await snap();
@@ -572,6 +576,94 @@ await step('16. 골라 보기 이어 풀기: 오늘 이미 본 문항은 맨 뒤
   await J(pA, k => { const {st, S} = window.__jd; if (window.__keep16) st.recs[k] = window.__keep16; else delete st.recs[k]; S.sess = null; S.card = null; }, K[0]);
   await go(pA, '#today');
   return '처음 [안 본 2 → 오늘 본 1], 하나 풀고 다시 시작 [안 본 1 → 오늘 본 2(본 순서)]';
+});
+
+const qPic = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+await step('17. 내 메모: 없으면 입력·저장하면 보기 화면(글머리표·키워드)·수정·취소, 그림 넣기(줄여서 저장)·크게 보기·빼기, 다른 기기와 백업·복원에 그림', async () => {
+  const mk = (w, h, seed) => J(pA, ([w, h, seed]) => { // 글씨와 색 상자를 그린 PNG
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+    let x = seed; const rnd = () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let i = 0; i < 400; i++) { g.fillStyle = `hsl(${Math.floor(rnd() * 360)},70%,50%)`; g.fillRect(rnd() * w, rnd() * h, rnd() * 200, rnd() * 200); }
+    g.fillStyle = '#000'; g.font = '44px sans-serif'; for (let y = 60; y < h; y += 70) g.fillText('산업안전지도사 그림 시험 ' + y, 20, y);
+    return cv.toDataURL('image/png').split(',')[1];
+  }, [w, h, seed]);
+  const f1 = OUT + '/pic1.png', f2 = OUT + '/pic2.png';
+  fs.writeFileSync(f1, Buffer.from(await mk(3000, 2000, 7), 'base64')); fs.writeFileSync(f2, Buffer.from(await mk(600, 400, 9), 'base64'));
+  await open(pA, qPic.key);
+  await tap(pA, '[data-act=memo]'); await pA.waitForSelector('#mmemo');
+  assert(!(await pA.$('[data-act=memoEdit]')), '메모가 없는데 보기 화면');
+  await pA.type('#mkw', '그림키워드'); await pA.type('#mmemo', '첫 줄\n- 가지 하나\n- 가지 둘');
+  const [fc] = await Promise.all([pA.waitForFileChooser(), tap(pA, '[data-act=picAdd]')]); await fc.accept([f1, f2]);
+  await waitFor(pA, () => document.querySelectorAll('#mpics .pic img[src^="blob:"]').length === 2, null, 30000);
+  const ids0 = await J(pA, () => [...document.querySelectorAll('#mpics [data-act=picDel]')].map(b => b.dataset.id));
+  await tap(pA, `#mpics [data-act=picDel][data-id="${ids0[1]}"]`);
+  await waitFor(pA, () => document.querySelectorAll('#mpics .pic').length === 1);
+  await tap(pA, '[data-act=memoSide][data-v=q]'); await tap(pA, '[data-act=memoSave]');
+  await pA.waitForSelector('[data-act=memoEdit]');
+  const view = await J(pA, () => { const s = document.getElementById('sheet'); return {li: [...s.querySelectorAll('.mtx li')].map(x => x.textContent), p: s.querySelector('.mtx p')?.textContent, kw: [...s.querySelectorAll('.kws span')].map(x => x.textContent), saved: s.querySelector('.saved')?.textContent || ''}; });
+  assert(JSON.stringify(view.li) === '["가지 하나","가지 둘"]' && view.p === '첫 줄' && view.kw[0] === '그림키워드' && /저장/.test(view.saved), '보기 화면 ' + JSON.stringify(view));
+  await waitFor(pA, () => { const im = document.querySelector('#sheet .pics.big img'); return im && im.complete && im.naturalWidth > 0; }, null, 15000);
+  const id = ids0[0];
+  await waitFor(pA, () => window.__jd.store.pending() === 0, null, 20000);
+  const pdocs = await listDocs(UID, 'pic'), pd = pdocs.find(d => d.name.endsWith('/' + id));
+  assert(pdocs.length === 1 && pd, '그림 문서 ' + pdocs.length);
+  const f = pd.fields, bytes = Buffer.from(f.data.bytesValue, 'base64'), W = Number(f.w.integerValue), H = Number(f.h.integerValue);
+  assert(f.mime.stringValue === 'image/webp' && W <= 2000 && H <= 2000 && Math.abs(W / H - 1.5) < 0.01 && bytes.length <= 700 * 1024 && bytes.length === Number(f.size.integerValue) && f.key.stringValue === qPic.key, '그림 문서 칸 ' + JSON.stringify({mime: f.mime, W, H, n: bytes.length}));
+  assert(bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP', 'webp가 아님');
+  const nd = await J(pA, k => window.__jd.st.notes[k], qPic.key);
+  assert(nd.pics.length === 1 && nd.pics[0].id === id && nd.pics[0].w === W && nd.pics[0].h === H, '메모 pics ' + JSON.stringify(nd.pics));
+  // 크게 보기: 확대하면 원래 크기 이상, Esc는 크게 보기만 닫음
+  await tap(pA, '#sheet .pics.big [data-act=picView]');
+  await waitFor(pA, () => { const im = document.querySelector('#pv img'); return im && im.naturalWidth > 0; });
+  await pA.click('#pv [data-pv=zoom]');
+  const zw = await J(pA, () => document.querySelector('#pv img').getBoundingClientRect().width);
+  assert(zw >= W, '확대 폭 ' + zw);
+  await pA.keyboard.press('Escape');
+  await waitFor(pA, () => !document.getElementById('pv') && window.__jd.S.sheet === 'memo');
+  // 수정하다 취소하면 그대로
+  await tap(pA, '[data-act=memoEdit]'); await pA.waitForSelector('#mmemo'); await pA.type('#mmemo', ' 취소할 글');
+  await tap(pA, '[data-act=memoCancel]'); await pA.waitForSelector('[data-act=memoEdit]');
+  assert(await J(pA, k => window.__jd.st.notes[k].memo === '첫 줄\n- 가지 하나\n- 가지 둘', qPic.key), '취소했는데 바뀜');
+  await tap(pA, '[data-act=memoClose]'); await waitFor(pA, () => !window.__jd.S.sheet);
+  // 카드 메모 칸(문제와 함께)에 작은 그림, 눌러 크게
+  await waitFor(pA, () => { const im = document.querySelector('.side .memo .pics img'); return im && im.naturalWidth > 0; });
+  await tap(pA, '.side .memo [data-act=picView]'); await pA.waitForSelector('#pv'); await pA.click('#pv [data-pv=close]');
+  await waitFor(pA, () => !document.getElementById('pv'));
+  // 다른 기기(B): 서버에서 받아 보임
+  await waitFor(pB, ([k, i]) => window.__jd.st.notes[k]?.pics?.[0]?.id === i, [qPic.key, id], 15000);
+  await open(pB, qPic.key);
+  await waitFor(pB, () => { const im = document.querySelector('.side .memo .pics img'); return im && im.naturalWidth > 0; }, null, 15000);
+  // 백업에 그림, 빈 계정에 복원하면 같은 그림
+  const dl = OUT + '/dl'; fs.rmSync(dl, {recursive: true, force: true}); fs.mkdirSync(dl, {recursive: true});
+  const cdp = await A.target().createCDPSession(); await cdp.send('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: dl});
+  await go(pA, '#settings'); await press(pA, '[data-act=backup]'); await pA.waitForSelector('[data-act=bkYes]');
+  for (let i = 0; i < 50 && !fs.readdirSync(dl).some(x => /^jidosa2_backup_\d{12}\.json$/.test(x)); i++) await sleep(200);
+  const bf = path.join(dl, fs.readdirSync(dl).find(x => /^jidosa2_backup_\d{12}\.json$/.test(x)));
+  const bkText = await J(pA, () => document.getElementById('sheet').textContent);
+  await press(pA, '[data-act=bkYes]');
+  const bk = JSON.parse(fs.readFileSync(bf, 'utf8'));
+  assert(bk.pic?.[id]?.b64 === f.data.bytesValue && bk.pic[id].key === qPic.key && /그림 1장/.test(bkText), '백업 그림 ' + Object.keys(bk.pic || {}).length + ' / ' + bkText.slice(0, 80));
+  const C2 = await device('C'), pC = await newPage(C2, errs, 'C');
+  await login(pC, 'empty@test.kr', 'pw123456');
+  await go(pC, '#settings'); await pC.waitForSelector('[data-act=restPick]');
+  const [fc2] = await Promise.all([pC.waitForFileChooser(), pC.click('[data-act=restPick]')]); await fc2.accept([bf]);
+  await pC.waitForSelector('[data-act=restGo]');
+  const cmp = (await text(pC, '.cmp')).replace(/\s+/g, ' ');
+  assert(/그림/.test(cmp), '복원 확인 창에 그림 줄 없음 ' + cmp);
+  await pC.click('[data-act=restGo]');
+  let rp = null;
+  for (let i = 0; i < 40 && !rp; i++) { await sleep(250); rp = (await listDocs(UID2, 'pic')).find(d => d.name.endsWith('/' + id)); }
+  assert(rp && rp.fields.data.bytesValue === f.data.bytesValue, '복원한 그림이 다름');
+  await C2.close();
+  // B에서 그림을 빼면 A에서도 빠지고 그림 문서가 지워짐
+  await tap(pB, '[data-act=memo]'); await tap(pB, '[data-act=memoEdit]'); await tap(pB, '#mpics [data-act=picDel]');
+  await tap(pB, '[data-act=memoSave]'); await pB.waitForSelector('[data-act=memoEdit]');
+  await waitFor(pA, k => window.__jd.st.notes[k] && !(window.__jd.st.notes[k].pics || []).length, qPic.key, 15000);
+  await waitFor(pB, () => window.__jd.store.pending() === 0, null, 20000);
+  assert(!(await listDocs(UID, 'pic')).length, '뺀 그림 문서가 남음');
+  await tap(pB, '[data-act=memoClose]');
+  return `그림 ${W}×${H} webp ${Math.round(bytes.length / 1024)}KB(원본 3000×2000 PNG ${Math.round(fs.statSync(f1).size / 1024)}KB) · 보기·수정·취소 · B에 보임 · 백업·복원 · B에서 빼면 지워짐 / ${cmp}`;
 });
 
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });

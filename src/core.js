@@ -405,3 +405,26 @@ export function lastAnswers(doc) {
   return out;
 }
 export const hasWrong = doc => Object.values(lastAnswers(doc)).some(a => (a.marks || []).some(m => m[2] === 'x'));
+
+/* ---------- 내 메모 보기·그림 ---------- */
+/** 그림을 긴 변 max 안으로 줄인 크기(작으면 그대로, 키우지 않음). */
+export function fitSize(w, h, max) {
+  const m = Math.max(w, h), s = m > max ? max / m : 1;
+  return {w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s))};
+}
+/**
+ * 메모 글을 보기 화면용 덩어리로 나눈다. '- '·'• '·'· '·'* '로 시작한 줄이 이어지면 글머리표 목록 {ul: [...]},
+ * 나머지는 빈 줄로 나눈 문단 {p: '줄\n줄'}(줄바꿈과 앞 칸 띄움은 그대로). '-5℃'처럼 기호 뒤에 띄움이 없으면 글머리표가 아니다.
+ */
+export function memoBlocks(t) {
+  const out = []; let p = null, ul = null;
+  for (const raw of String(t || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const m = raw.match(/^\s*[-•·*]\s+(.*\S)\s*$/);
+    if (m) { p = null; if (!ul) { ul = []; out.push({ul}); } ul.push(m[1]); continue; }
+    ul = null;
+    const line = raw.replace(/\s+$/, '');
+    if (!line) { p = null; continue; }
+    if (p) p.p += '\n' + line; else { p = {p: line}; out.push(p); }
+  }
+  return out;
+}

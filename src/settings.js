@@ -1,6 +1,6 @@
 /* 설정: 계정, 문항 불러오기, 시험·하루, 화면, AI 채점, 백업·복원, 판. 복습 간격은 카드에서 고른다(2026-12-13). */
 import * as C from './core.js';
-import {st, putApp, importBank, backupObj, summarize, parseBackup, restore, logout, allReady, pending} from './store.js';
+import {st, putApp, importBank, backupObj, backupPics, picCount, summarize, parseBackup, restore, logout, allReady, pending} from './store.js';
 import {S, ACT, CHG, esc, app, bar, showTabs, openSheet, closeSheet, ask, toast, pref, $} from './ui.js';
 import {now} from './clock.js';
 
@@ -78,13 +78,18 @@ CHG.bankf = async el => {
 };
 
 /* 백업(3-5장) */
-ACT.backup = () => {
-  const o = backupObj(VER), d = new Date(now()), p = n => String(n).padStart(2, '0');
+ACT.backup = async b => {
+  if (b) b.disabled = true;
+  let pics = {}, miss = 0;
+  try { ({pics, miss} = await backupPics()); } catch (e) { console.warn(e); }
+  if (b) b.disabled = false;
+  const o = backupObj(VER), d = new Date(now()), p = n => String(n).padStart(2, '0'), np = Object.keys(pics).length;
+  if (np) o.pic = pics;
   const name = 'jidosa2_backup_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + p(d.getHours()) + p(d.getMinutes()) + '.json';
   const url = URL.createObjectURL(new Blob([JSON.stringify(o)], {type: 'application/json'}));
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  openSheet('bk', `<h2>파일이 저장됐나요?</h2><p>${esc(name)}</p><p class="hint2">내려받기 폴더에 저장됐으면 '예'를 눌러 주세요. 마지막 백업 시각을 기록해요.</p>
+  openSheet('bk', `<h2>파일이 저장됐나요?</h2><p>${esc(name)}</p>${np ? `<p class="hint2">메모 그림 ${np}장도 들어 있어요.</p>` : ''}${miss ? `<div class="box warn"><p>그림 ${miss}장은 이 기기에 없고 인터넷에서도 받지 못해 빠졌어요. 연결된 뒤 다시 백업해 주세요.</p></div>` : ''}<p class="hint2">내려받기 폴더에 저장됐으면 '예'를 눌러 주세요. 마지막 백업 시각을 기록해요.</p>
     <div class="row" style="margin-top:16px"><button class="sec" data-act="sheetClose" style="flex:1">아니요</button><button class="pri" data-act="bkYes" style="flex:1">예</button></div>`);
 };
 ACT.bkYes = () => { if (!saveSet({lastBackupAt: now()})) return; closeSheet(); toast('백업 시각을 적었어요.'); renderSettings(); };
@@ -96,7 +101,7 @@ function restAsk(text) {
   const cur = summarize(st.recs, st.notes), bak = summarize(restJ.rec, restJ.note);
   const old = cur.latestAt && restJ.created_ms < cur.latestAt;
   const row = (l, a, b) => `<span>${l}</span><span>${esc(a)}</span><span>${esc(b)}</span>`;
-  openSheet('rest', `<h2>백업으로 복원할까요?</h2><div class="cmp"><b></b><b>지금</b><b>백업</b>${row('기록', cur.rec + '개', bak.rec + '개')}${row('메모', cur.note + '개', bak.note + '개')}${row('마지막 공부', cur.last || '없음', bak.last || '없음')}${row('만든 때', '', new Date(restJ.created_ms).toLocaleString('ko-KR'))}</div>
+  openSheet('rest', `<h2>백업으로 복원할까요?</h2><div class="cmp"><b></b><b>지금</b><b>백업</b>${row('기록', cur.rec + '개', bak.rec + '개')}${row('메모', cur.note + '개', bak.note + '개')}${picCount(st.notes) || Object.keys(restJ.pic || {}).length ? row('그림', picCount(st.notes) + '장', Object.keys(restJ.pic || {}).length + '장') : ''}${row('마지막 공부', cur.last || '없음', bak.last || '없음')}${row('만든 때', '', new Date(restJ.created_ms).toLocaleString('ko-KR'))}</div>
     ${old ? '<div class="box warn"><p><b>백업이 지금 기록보다 오래됐어요.</b> 복원하면 백업 뒤에 한 공부가 백업 때 상태로 돌아가요.</p></div>' : ''}
     <p class="hint2">같은 문서를 백업 내용으로 덮어써요. 백업에 없는 문서는 그대로 둬요. API 키는 지금 것을 그대로 써요.</p>
     <div class="row" style="margin-top:16px"><button class="sec" data-act="sheetClose" style="flex:1">취소</button><button class="pri" data-act="restGo" style="flex:1${old ? ';background:var(--x)' : ''}">복원</button></div>`);

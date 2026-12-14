@@ -12,7 +12,7 @@ const FN = {grade: '등급', core: '핵심/심화', qtype: '유형', kind: '출�
 const qtName = t => t === '단답형' ? '단답' : t === '단답형(빈칸)' ? '빈칸' : '논술';
 /** k일 전(0 오늘·1 어제·2 그제, 하루 시작 시각 기준)에 시간을 고른 적이 있는 문항인가. */
 const seenOn = (r, d) => (r?.hist || []).some(h => h.d === d);
-const hasNote = n => !!n && ((n.kw || []).length > 0 || !!(n.memo || '').trim() || Object.values(n.items || {}).some(Boolean) || Object.keys(n.hints || {}).length > 0);
+const hasNote = n => !!n && ((n.kw || []).length > 0 || !!(n.memo || '').trim() || Object.values(n.items || {}).some(Boolean) || Object.keys(n.hints || {}).length > 0 || (n.pics || []).length > 0);
 
 export function filtered() {
   const p = S.pick, f = p.f, td = C.dayOf(now(), S.set.dayStart), tx = p.text.trim().toLowerCase();
