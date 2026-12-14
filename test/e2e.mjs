@@ -713,6 +713,59 @@ await step('18. 물음이 여럿인 문항: 메모·키워드·보이는 때는 
   return `${qMS.no}: 물음 1·2 메모 따로, 물음 2 '문제와 함께', 다른 물음 안내, B에도 물음별로`;
 });
 
+const qB1 = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+const qB2 = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+const qB3 = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
+await step('19. 이전 문제: 앞 문항을 정답이 열린 채로 다시 보고, 시간을 다시 고르면 기록을 바꿔 씀(회독 수·내 답안 한 번), 그대로 두기는 안 바꿈, 끝 화면에서도', async () => {
+  const keys = [qB1.key, qB2.key, qB3.key], onCard = (k, b) => waitFor(pA, ([k, b]) => window.__jd.S.card?.key === k && (b == null ? window.__jd.S.card.back == null : window.__jd.S.card.back === b), [k, b]);
+  await J(pA, ks => window.__jd.card.startPick(ks, '이전 시험'), keys);
+  await onCard(qB1.key); await cardReady(pA);
+  assert(!(await pA.$('[data-act=back]')), '첫 문항에 이전 단추');
+  // 1번: 답을 쓰고 3일을 잘못 고름
+  if (!(await pA.$('#ta'))) await press(pA, '[data-act=wr]');
+  await pA.waitForSelector('#ta'); await pA.type('#ta', '이전 시험 답');
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  await press(pA, '.ans button.it');
+  await pA.click(pickSel('3일'));
+  await onCard(qB2.key); await cardReady(pA);
+  const r1 = await rec(pA, qB1.key), a1 = await J(pA, k => window.__jd.st.ans[k]?.list?.length || 0, qB1.key);
+  assert(r1.reps === 1 && r1.p === 3 * 1440 && a1 === 1, '처음 고른 기록 ' + JSON.stringify([r1.reps, r1.p, a1]));
+  // 2번: 정답을 열고 하나 체크한 채로 이전
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans'); await press(pA, '.ans button.it');
+  const ck2 = await J(pA, () => JSON.stringify(window.__jd.S.card.checks));
+  await press(pA, 'header [data-act=back]');
+  await onCard(qB1.key, 0);
+  const v = await J(pA, () => ({rev: window.__jd.S.card.revealed, ta: window.__jd.S.card.texts[0], bar: document.getElementById('bar').innerText, was: document.querySelector('.tbtn.was')?.dataset.i, note: !!document.querySelector('.backn'), more: !!document.querySelector('header [data-act=back]')}));
+  assert(v.rev && v.ta === '이전 시험 답' && /처음 고른 것 3일/.test(v.bar) && v.was === '5' && v.note && !v.more, '이전 화면 ' + JSON.stringify(v));
+  // 1일로 다시 고르면 기록을 바꿔 쓰고(회독 수 1, 내 답안 1개) 하던 2번으로(체크 그대로)
+  await pA.click(pickSel('1일'));
+  await onCard(qB2.key);
+  const r1b = await rec(pA, qB1.key), a1b = await J(pA, k => window.__jd.st.ans[k].list, qB1.key);
+  const s2 = await J(pA, () => ({rev: window.__jd.S.card.revealed, ck: JSON.stringify(window.__jd.S.card.checks), done: window.__jd.S.sess.done.map(d => d.p)}));
+  assert(r1b.reps === 1 && r1b.p === 1440 && r1b.hist.length === r1.hist.length && r1b.at > r1.at, '다시 고른 기록 ' + JSON.stringify([r1b.reps, r1b.p, r1b.hist.length, r1.hist.length]));
+  assert(a1b.length === 1 && a1b[0].p === 1440 && a1b[0].text === '이전 시험 답', '다시 고른 내 답안 ' + JSON.stringify(a1b));
+  assert(s2.rev && s2.ck === ck2 && JSON.stringify(s2.done) === '[1440]', '하던 문항 ' + JSON.stringify(s2));
+  // 다시 이전 → 그대로 두기: 기록 안 바뀜
+  await press(pA, 'header [data-act=back]'); await onCard(qB1.key, 0);
+  assert(/처음 고른 것 1일/.test(await J(pA, () => document.getElementById('bar').innerText)), '바꾼 시간이 처음 고른 것으로 안 보임');
+  await press(pA, '.backn [data-act=backKeep]'); await onCard(qB2.key);
+  assert((await rec(pA, qB1.key)).at === r1b.at, '그대로 두기인데 기록이 바뀜');
+  // 2번 10분, 3번 1일 → 끝 화면에서 이전 두 번(3번 → 2번), 2번을 키 7(5일)로
+  await pA.click(pickSel('10분')); await onCard(qB3.key); await cardReady(pA);
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans'); await pA.click(pickSel('1일'));
+  await waitFor(pA, () => window.__jd.S.view === 'end');
+  await press(pA, '[data-act=back]'); await onCard(qB3.key, 2);
+  await press(pA, 'header [data-act=back]'); await onCard(qB2.key, 1);
+  await pA.keyboard.press('Digit7');
+  await waitFor(pA, () => window.__jd.S.view === 'end');
+  const r2 = await rec(pA, qB2.key), dn = await J(pA, () => window.__jd.S.sess.done.map(d => d.p));
+  assert(r2.reps === 1 && r2.p === 5 * 1440 && JSON.stringify(dn) === '[1440,7200,1440]', '끝 화면에서 다시 고름 ' + JSON.stringify([r2.reps, r2.p, dn]));
+  // 다른 기기(B)에는 마지막으로 고른 기록만
+  await waitFor(pB, ([k1, k2]) => window.__jd.st.recs[k1]?.p === 1440 && window.__jd.st.recs[k2]?.p === 7200, [qB1.key, qB2.key], 15000);
+  assert((await J(pB, k => window.__jd.st.recs[k].reps, qB1.key)) === 1, 'B 회독 수');
+  return '3일 → 1일로 바꿈(회독 1·내 답안 1개), 하던 문항 체크 그대로, 그대로 두기, 끝 화면에서 키 7로 5일, B에도 마지막 것만';
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();

@@ -57,9 +57,13 @@ export async function device(name, opts = {}) {
     env: Object.assign({}, process.env, {TZ: 'Asia/Seoul'}), args: ['--no-sandbox', '--no-proxy-server', '--disable-features=Translate', '--lang=ko-KR'], defaultViewport: {width: opts.width || 412, height: opts.height || 900}});
   return browser;
 }
+/** 시험 시계는 실제 시각과 상관없이 한국 시간 오늘 09:00에서 시작한다(밤에 돌리면 시계를 몇 시간 앞당기는 시험 중에 하루가 바뀌어
+ *  날짜 시험이 깨지던 문제, 2026-12-14). 모든 가상 기기가 같은 시계를 쓴다. */
+const DAY = 86400000, KST = 9 * 3600000, T0 = Date.now();
+export const CLOCK_BASE = Math.floor((T0 + KST) / DAY) * DAY - KST + 9 * 3600000 - T0;
 export async function newPage(browser, errs, tag) {
   const page = await browser.newPage();
-  await page.evaluateOnNewDocument(() => { window.CLAUDE_STUB_NOW = () => Date.now() + Number(localStorage.getItem('jd.testOffset') || 0); });
+  await page.evaluateOnNewDocument(base => { window.CLAUDE_STUB_NOW = () => Date.now() + base + Number(localStorage.getItem('jd.testOffset') || 0); }, CLOCK_BASE);
   page.on('console', m => { if (m.type() === 'error' && !/favicon|ERR_INTERNET_DISCONNECTED|net::ERR|Could not reach Cloud Firestore|WebChannelConnection|Failed to load resource/.test(m.text())) errs.push(`[${tag}] ` + m.text()); });
   page.on('pageerror', e => errs.push(`[${tag}] pageerror ` + e.message));
   return page;

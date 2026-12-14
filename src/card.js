@@ -191,10 +191,11 @@ export function renderCard() {
   const m = C.subModel(q, c.si, c.mode), rec = st.recs[c.key], n0 = st.notes[c.key], note = n0 && {items: n0.items, kw: C.noteSub(n0, c.si).kw}, pg = progress();
   app().innerHTML = `
   <header class="band top"><div class="wrap wide2"><button class="ghost" data-act="go" data-to="today" aria-label="오늘 화면으로">←<span class="lbl"> 나가기</span></button>
-    <div class="prog" aria-hidden="true"><span style="width:${pg.pct}%"></span></div><small>${esc(pg.txt)}</small>
-    <button class="ghost" data-act="memo" aria-label="내 메모(M)">메모</button><button class="ghost" data-act="sched" aria-label="이 문항 일정">⋯</button>
+    <div class="prog" aria-hidden="true"><span style="width:${pg.pct}%"></span></div><small>${esc(c.back != null ? '앞 문항' : pg.txt)}</small>
+    ${canBack() ? '<button class="ghost" data-act="back" aria-label="이전 문제(Z)">이전</button>' : ''}<button class="ghost" data-act="memo" aria-label="내 메모(M)">메모</button><button class="ghost" data-act="sched" aria-label="이 문항 일정">⋯</button>
     <button class="ghost" data-act="fs" aria-label="글자 크기 바꾸기">가</button></div></header>
   <div class="wrap wide2 card"><div class="cols"><main class="mainc">
+    ${c.back != null ? `<p class="backn" role="status"><span>앞에서 푼 문항이에요. 시간을 다시 고르면 바꿔 기록해요.</span><button class="lnk" data-act="backKeep">그대로 두기</button></p>` : ''}
     <div class="meta">${metaChips(q, rec)}</div>
     <p class="where">${roman(q.ch.n)} ${esc(q.ch.title)} · ${esc(q.no)}</p>
     <div class="solve"><div class="seg" role="group" aria-label="풀이 방식">${[['recall', '떠올리기'], ['type', '타이핑']].map(([k, t]) => `<button data-act="solve" data-v="${k}" class="${S.solve === k ? 'on' : ''}" aria-pressed="${S.solve === k}">${t}</button>`).join('')}</div></div>
@@ -221,16 +222,18 @@ export function renderBar() {
     const m = C.subModel(q, c.si, c.mode);
     b.innerHTML = `<div class="wrap wide2"><div class="bb">${c.ck?.[c.si] ? `<span class="cntl" id="bcnt">기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}</span>` : ''}<button data-act="retry" class="sec" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">다시 풀기</button><button data-act="nx" class="pri wide">다음 물음</button></div></div>`;
   } else {
-    const ck = C.checkTally(q, c.mode, c.checks, c.ck), {d, inner} = drillNow(), re = !!c.first && Object.keys(c.first).length > 0;
+    const bk = backEntry(c), dn = drillNow(), d = dn.d, inner = bk ? !!bk.inner : dn.inner, ck = C.checkTally(q, c.mode, c.checks, c.ck), re = !!c.first && Object.keys(c.first).length > 0;
     const ck0 = re ? (f => C.checkTally(q, c.mode, f.checks, f.ck))(firstView(c)) : null;
     const nRe = re ? Object.values(c.first).reduce((a, f) => a + f.n, 0) : 0;
-    const lab = (ck ? '기억함 ' + ck.got + '/' + ck.need : inner ? '반복 묶음 ' + d.round + '/' + d.rounds + '회차' : '언제 다시 볼까요?')
-      + (re ? ' · 다시 ' + nRe + '번' + (ck0 ? '(처음 ' + ck0.got + '/' + ck0.need + ')' : '') : '');
+    const lab = (ck ? '기억함 ' + ck.got + '/' + ck.need : inner ? (bk ? '반복 묶음 ' + bk.round + '회차' : '반복 묶음 ' + d.round + '/' + d.rounds + '회차') : bk ? '다시 고르기' : '언제 다시 볼까요?')
+      + (re ? ' · 다시 ' + nRe + '번' + (ck0 ? '(처음 ' + ck0.got + '/' + ck0.need + ')' : '') : '') + (bk && !inner ? ' · 처음 고른 것 ' + C.pickLabel(bk.p) : '');
     const rt = `<span class="rtr"><button class="lnk" data-act="retry" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">↺ 다시 풀기</button>${q.subs.length > 1 ? '<button class="lnk" data-act="retryAll">물음 1부터</button>' : ''}</span>`;
     const head = `<p class="sug"><span id="bcnt">${lab}${c.hintUsed ? ' · 힌트 씀' : ''}</span>${rt}</p>`;
-    b.innerHTML = inner
-      ? `<div class="wrap wide2"><div>${head}<div class="bb"><button data-act="drillNext" class="pri wide">다음 · 시간은 ${d.rounds}회차에서 골라요</button></div></div></div>`
-      : `<div class="wrap wide2"><div>${head}<div class="tb" role="group" aria-label="다시 볼 때">${PICKS.map((p, i) => { const l = C.pickLabel(pmin(p)); return `<button class="tbtn b-${C.bucketOf(pmin(p))}${p.day ? ' day' : ''}" data-act="pick" data-i="${i}" aria-label="${l} 뒤에 다시 보기(키 ${i + 1})">${l}</button>`; }).join('')}<button class="tbtn tmore" data-act="moreSheet">더보기</button></div></div></div>`;
+    b.innerHTML = bk && laterSame(S.sess, c.back)
+      ? `<div class="wrap wide2"><div>${head}<p class="hint2 bkn">이 문항은 뒤에서 또 풀었어요. 시간은 뒤의 것에서 바꿀 수 있어요.</p><div class="bb"><button data-act="backKeep" class="pri wide">그대로 두기</button></div></div></div>`
+      : inner
+      ? `<div class="wrap wide2"><div>${head}<div class="bb">${bk ? '<button data-act="backKeep" class="sec">그대로 두기</button><button data-act="drillNext" class="pri wide">다시 기록</button>' : `<button data-act="drillNext" class="pri wide">다음 · 시간은 ${d.rounds}회차에서 골라요</button>`}</div></div></div>`
+      : `<div class="wrap wide2"><div>${head}<div class="tb" role="group" aria-label="다시 볼 때">${PICKS.map((p, i) => { const l = C.pickLabel(pmin(p)), was = bk && bk.p === pmin(p); return `<button class="tbtn b-${C.bucketOf(pmin(p))}${p.day ? ' day' : ''}${was ? ' was' : ''}" data-act="pick" data-i="${i}" aria-label="${l} 뒤에 다시 보기(키 ${i + 1})${was ? ', 처음 고른 것' : ''}">${l}</button>`; }).join('')}<button class="tbtn tmore" data-act="moreSheet">더보기</button></div></div></div>`;
   }
 }
 function renderNoCard() {
@@ -258,7 +261,7 @@ export function renderEnd() {
   } else if (s.kind === 'pick' || s.kind === 'one') { head = '고른 문항을 다 풀었어요'; }
   app().innerHTML = `<section class="hero band"><div class="wrap"><p class="sub">${esc(s.done.length)}번 풀었어요</p><div class="dd"><b id="endh">${esc(head)}</b><small>${esc(sub)}</small></div>
     <div class="today endl">${['now', 'tmr', 'later'].map(k => `<div><b class="b-${k}">${n[k]}</b><span>${C.BUCKET[k]}</span></div>`).join('')}</div>
-    ${cont}<button class="go" data-act="go" data-to="today" style="margin-top:8px${cont ? ';background:rgba(255,255,255,.15);color:#fff' : ''}">오늘 화면으로</button></div></section>
+    ${cont}<button class="go" data-act="go" data-to="today" style="margin-top:8px${cont ? ';background:rgba(255,255,255,.15);color:#fff' : ''}">오늘 화면으로</button>${canBack() ? '<button class="go" data-act="back" style="margin-top:8px;background:rgba(255,255,255,.15);color:#fff">이전 문제 다시 보기</button>' : ''}</div></section>
     <main class="wrap"><ul class="list">${s.done.slice().reverse().map(d => `<li><span class="ty b-${C.bucketOf(C.pOf(d))}">${esc(C.pickLabel(C.pOf(d)) || '묶음')}</span><button class="tt" data-act="one" data-key="${esc(d.key)}"><b>${esc(d.topic)}</b><small>${esc(d.no)}</small></button><span></span></li>`).join('')}</ul></main>`;
 }
 ACT.contToday = () => { if (!S.sess || S.sess.kind !== 'today') S.sess = {kind: 'today', done: [], at: now()}; nextCard(); };
@@ -326,8 +329,10 @@ export function choose(pick) {
   const c = S.card, q = qOf(c.key), key = c.key;
   if (!c.revealed || c.si !== q.subs.length - 1) return;
   if (!allReady()) { toast('기록을 아직 받는 중이에요. 잠시 뒤 다시 눌러 주세요.'); return; }
+  if (c.back != null) { regrade(pick); return; }
   const {d, inner} = drillNow();
   if (!pick && !inner) return;
+  const snap = backSnap(c), rec0 = st.recs[key] ? clone(st.recs[key]) : null; // '이전'으로 다시 고를 때 쓸 고르기 전 기록
   const n = now(), ctx = {q, now: n, set: S.set, ck: C.checkTally(q, c.mode, c.checks, c.ck), hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || '', drill: d ? d.round : null};
   const rec = inner ? C.applyRound(st.recs[key], ctx) : C.applyPick(st.recs[key], pick, ctx);
   putDoc('rec', key, rec);
@@ -337,8 +342,68 @@ export function choose(pick) {
   if (d) { const d2 = C.drillAfter(d, key, n); if (d2) putApp('drill', d2); else delApp('drill'); }
   for (const si of Object.keys(c.texts)) sess.set('draft:' + key + ':' + si, null);
   S.sess.done.push({key, p, no: q.no, topic: q.topic});
+  const s = S.sess, h = (s.hist ||= []);
+  h.push({key, p, inner, round: d ? d.round : null, at: n, rec0, card: snap, di: s.done.length - 1});
+  if (h.length > BACK_MAX) h.splice(0, h.length - BACK_MAX);
   if (S.sess.keys) S.sess.qi++;
   nextCard();
+}
+
+/* ---------- 이전 문제: 이 묶음에서 시간을 고른 문항으로 돌아가 다시 보거나 시간을 다시 고른다(사용자 요청 2026-12-14 21:16, 21:21 제작 지시) ----------
+   시간을 고를 때 고르기 전 기록(rec0)과 카드 상태를 묶음(hist, 최근 BACK_MAX개)에 둔다. 이전 화면에서 다시 고르면 rec0에서 새로 계산해
+   덮어쓰므로 처음 고른 것은 없던 일이 된다(회독 수가 두 번 오르지 않음). '그대로 두기'는 아무것도 쓰지 않고 하던 문항(resume)으로 돌아간다.
+   반복 묶음의 회차 진행(drill 문서)은 건드리지 않는다. 같은 문항을 뒤에서 또 풀었으면 앞의 것은 보기만 한다. */
+const BACK_MAX = 20;
+const clone = o => o == null ? null : JSON.parse(JSON.stringify(o));
+const backSnap = c => Object.assign(clone(c), {aiBusy: false, focusTa: false, back: null});
+const backEntry = c => c?.back != null ? S.sess?.hist?.[c.back] || null : null;
+const laterSame = (s, i) => (s?.hist || []).slice(i + 1).some(e => e.key === s.hist[i].key);
+/** 더 앞으로 갈 문항이 있나. */
+function backTarget() {
+  const s = S.sess, h = s?.hist || [];
+  for (let i = (s?.backIdx != null ? s.backIdx : h.length) - 1; i >= 0; i--) if (qOf(h[i].key)) return i;
+  return -1;
+}
+const canBack = () => backTarget() >= 0;
+function showCard() { saveSess(); if (location.hash !== '#card') location.hash = '#card'; else renderCard(); window.scrollTo(0, 0); }
+ACT.back = () => {
+  const s = S.sess, i = backTarget();
+  if (i < 0) return;
+  if (S.card?.aiBusy) { toast('AI 채점이 끝난 뒤에 눌러 주세요.'); return; }
+  if (s.backIdx == null) { keepText(); s.resume = {card: S.card ? backSnap(S.card) : null, qi: s.qi ?? null}; }
+  s.backIdx = i;
+  S.card = Object.assign(clone(s.hist[i].card), {back: i, openedAt: now()});
+  showCard();
+};
+/** 이전 화면을 끝내고 하던 문항(없으면 다음 문항이나 끝 화면)으로. */
+function backResume() {
+  const s = S.sess, r = s.resume || {card: null, qi: null}, bk = S.card;
+  if (bk?.back != null && bk.key !== r.card?.key) for (const si of Object.keys(bk.texts || {})) sess.set('draft:' + bk.key + ':' + si, null);
+  s.backIdx = null; s.resume = null;
+  if (s.keys && r.qi != null) s.qi = r.qi;
+  if (r.card && qOf(r.card.key)) { S.card = r.card; showCard(); }
+  else { S.card = null; nextCard(); }
+}
+ACT.backKeep = () => backResume();
+/** 이전 화면에서 시간을 다시 고름: 고르기 전 기록에서 새로 계산해 덮어쓴다. */
+function regrade(pick) {
+  const s = S.sess, c = S.card, i = c.back, e = s?.hist?.[i], q = qOf(c.key);
+  if (!e || e.key !== c.key || !q) { backResume(); return; }
+  if (laterSame(s, i)) return;
+  if (e.inner) pick = null; else if (!pick) return;
+  const n = now(), ctx = {q, now: n, set: S.set, ck: C.checkTally(q, c.mode, c.checks, c.ck), hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || '', drill: e.round};
+  const rec = e.inner ? C.applyRound(e.rec0, ctx) : C.applyPick(e.rec0, pick, ctx);
+  rec.at = Math.max(n, (st.recs[e.key]?.at || 0) + 1); // 늦은 쪽만 남김 규칙에 막히지 않게
+  putDoc('rec', e.key, rec);
+  const p = e.inner ? null : rec.p, ents = [];
+  for (const [si, text] of Object.entries(c.texts)) if (text && text.trim()) ents.push({d: rec.hist[rec.hist.length - 1].d, at: n, si: +si, text: text.slice(0, 20000), marks: c.marks[si] || C.autoMarks(text, ansTexts(q, +si, c.mode)), p, ai: !!c.segsOk[si]});
+  const a0 = st.ans[e.key], list0 = a0?.list || [], kept = list0.filter(x => x.at !== e.at); // 처음 고를 때 넣은 내 답안은 빼고 다시 넣는다
+  if (ents.length || kept.length !== list0.length) { const a = C.addAnswers(a0 ? Object.assign({}, a0, {list: kept}) : null, ents, e.key, q.no); a.at = Math.max(a.at || 0, n, (a0?.at || 0) + 1); putDoc('ans', e.key, a); }
+  for (const si of Object.keys(c.texts)) sess.set('draft:' + e.key + ':' + si, null);
+  if (s.done[e.di]?.key === e.key) s.done[e.di] = {key: e.key, p, no: q.no, topic: q.topic};
+  Object.assign(e, {p, at: n, card: backSnap(c)}); // 다시 '이전'으로 오면 바꾼 대로 보인다
+  toast(p == null ? '다시 기록했어요.' : C.pickLabel(p) + ' 뒤로 바꿨어요.');
+  backResume();
 }
 
 /* ---------- 다시 풀기: 정답을 본 뒤 외웠다가 바로 다시 푼다. 기록(기억한 수·놓친 항목·내 답안·힌트)은 다시 푼 결과(사용자 결정 2026-12-13). 처음 푼 체크는 막대 머리에 보이려고만 둔다. ---------- */
@@ -621,9 +686,10 @@ export function cardKey(e) {
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const last = c.si === q.subs.length - 1;
-  if (e.code === 'Space' || e.key === ' ') { if (tag === 'BUTTON' && e.target.closest('.it,.mk,.bl')) return; e.preventDefault(); if (!c.revealed) reveal(); else if (!last) nextSub(); else if (drillNow().inner) choose(null); }
-  else if (/^(Digit|Numpad)[1-7]$/.test(e.code) && c.revealed && last) { e.preventDefault(); choose(drillNow().inner ? null : PICKS[+e.code.slice(-1) - 1]); }
+  if (e.code === 'Space' || e.key === ' ') { if (tag === 'BUTTON' && e.target.closest('.it,.mk,.bl')) return; e.preventDefault(); if (!c.revealed) reveal(); else if (!last) nextSub(); else if (backEntry(c) ? backEntry(c).inner : drillNow().inner) choose(null); }
+  else if (/^(Digit|Numpad)[1-7]$/.test(e.code) && c.revealed && last) { e.preventDefault(); choose((backEntry(c) ? backEntry(c).inner : drillNow().inner) ? null : PICKS[+e.code.slice(-1) - 1]); }
   else if (e.code === 'KeyH' && !c.revealed && c.hint < 3) { e.preventDefault(); ACT.hint(); }
   else if (e.code === 'KeyM') { e.preventDefault(); ACT.memo(); }
+  else if (e.code === 'KeyZ' && canBack()) { e.preventDefault(); ACT.back(); }
   else if (e.code === 'KeyR' && c.revealed) { e.preventDefault(); retry(e.shiftKey); }
 }
