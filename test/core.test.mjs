@@ -305,3 +305,26 @@ test('메모 보기: 글머리표·문단 나누기, 그림 크기 줄이기', (
   assert.deepEqual(C.fitSize(1080, 2340, 2000), {w: 923, h: 2000});
   assert.deepEqual(C.fitSize(800, 600, 2000), {w: 800, h: 600}); // 작은 그림은 키우지 않음
 });
+
+test('외우는 법 팁과 내 메모를 물음별로', () => {
+  const q2 = {tip: 'A "가" / B "나"', tipq: ['A "가"', ''], subs: [{}, {}]};
+  assert.equal(C.tipOf(q2, 0), 'A "가"');
+  assert.equal(C.tipOf(q2, 1), '');
+  assert.equal(C.tipOf({tip: '전체', subs: [{}, {}]}, 1), '전체'); // 옛 문항 파일
+  assert.equal(C.tipOf({tip: '하나', tipq: ['x'], subs: [{}]}, 0), '하나'); // 물음 하나는 그대로
+  const old = {kw: ['가'], memo: '예전 메모', side: 'q', pics: [{id: 'p1'}], items: {'항목': '항목 메모'}};
+  assert.deepEqual(C.noteSub(old, 0), {kw: ['가'], memo: '예전 메모', side: 'q', pics: [{id: 'p1'}]}); // 예전 메모 = 물음 1
+  assert.deepEqual(C.noteSub(old, 1), {kw: [], memo: '', side: 'a', pics: []});
+  assert.deepEqual(C.noteSub(undefined, 2), {kw: [], memo: '', side: 'a', pics: []});
+  const n = C.withSub(old, 2, {kw: [], memo: '물음 3', side: 'a', pics: [{id: 'p2', w: 1, h: 1}]});
+  assert.equal(n.memo, '예전 메모'); assert.equal(n.items['항목'], '항목 메모'); // 다른 칸은 그대로
+  assert.equal(C.noteSub(n, 2).memo, '물음 3'); assert.equal(old.subs, undefined); // 원본은 안 바뀜
+  assert.deepEqual(C.noteSubsWith(n, 3), [0, 2]);
+  assert.deepEqual(C.notePics(n).map(p => p.id), ['p1', 'p2']);
+  const n1 = C.withSub(n, 0, {kw: [], memo: '', side: 'a', pics: []});
+  assert.deepEqual(C.noteSubsWith(n1, 3), [2]);
+  assert.equal(C.noteAny(n1), true);
+  assert.equal(C.noteAny({subs: {1: {memo: '  '}}}), false);
+  assert.equal(C.noteAny({subs: {1: {memo: '있음'}}}), true);
+  assert.equal(C.noteAny({hints: {'0': {m: 'x'}}}), true);
+});

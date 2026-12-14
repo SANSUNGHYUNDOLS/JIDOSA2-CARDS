@@ -428,3 +428,30 @@ export function memoBlocks(t) {
   }
   return out;
 }
+
+/* ---------- 외우는 법 팁과 내 메모를 물음별로 (2026-12-14 사용자 요청) ---------- */
+/** 외우는 법 팁: 물음이 여럿이면 그 물음 몫(문항 파일의 tipq, ''이면 맞는 조각 없음). 옛 문항 파일이면 문항 전체 팁. */
+export function tipOf(q, si) {
+  if ((q.subs || []).length > 1 && Array.isArray(q.tipq) && q.tipq.length === q.subs.length) return String(q.tipq[si] || '');
+  return String(q.tip || '');
+}
+/** 물음 하나의 내 메모 {kw, memo, side, pics}. 물음 1(si 0)은 예전처럼 문서 맨 위 칸, 물음 2부터는 subs[si].
+ *  그래서 예전에 쓴 메모는 옮기지 않아도 물음 1의 메모가 된다. 항목 메모(items)는 항목마다라 따로 둔다. */
+export function noteSub(n, si) {
+  const s = !n ? {} : si ? (n.subs?.[si] || {}) : n;
+  return {kw: Array.isArray(s.kw) ? s.kw : [], memo: typeof s.memo === 'string' ? s.memo : '', side: s.side === 'q' ? 'q' : 'a', pics: Array.isArray(s.pics) ? s.pics.filter(p => p?.id) : []};
+}
+/** 물음 메모에 보일 것(키워드·글·그림)이 있나. */
+export const subHasNote = s => !!s && ((s.kw || []).length > 0 || !!String(s.memo || '').trim() || (s.pics || []).length > 0);
+/** 메모가 있는 물음 번호(0부터, 물음 cnt개 중). */
+export const noteSubsWith = (n, cnt) => Array.from({length: cnt}, (_, i) => i).filter(i => subHasNote(noteSub(n, i)));
+/** 물음 si의 메모 칸만 바꾼 새 문서(다른 물음·항목 메모·고친 힌트는 그대로). */
+export function withSub(n0, si, v) {
+  const f = {kw: v.kw, memo: v.memo, side: v.side, pics: v.pics};
+  if (!si) return Object.assign({}, n0, f);
+  return Object.assign({}, n0, {subs: Object.assign({}, n0?.subs || {}, {[si]: f})});
+}
+/** 문서의 모든 그림(물음 1 + 물음 2부터). 백업·그림 장 수에 쓴다. */
+export const notePics = n => [...(n?.pics || []), ...Object.values(n?.subs || {}).flatMap(s => s?.pics || [])].filter(p => p?.id);
+/** 어느 물음이든 내 메모·항목 메모·고친 힌트가 있나(골라 보기 '내 메모' 묶음). */
+export const noteAny = n => !!n && (subHasNote(noteSub(n, 0)) || Object.keys(n.subs || {}).some(k => subHasNote(noteSub(n, +k))) || Object.values(n.items || {}).some(Boolean) || Object.keys(n.hints || {}).length > 0);

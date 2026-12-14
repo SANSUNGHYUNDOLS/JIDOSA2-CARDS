@@ -4,7 +4,7 @@ import {initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, sign
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, doc, collection, onSnapshot,
   setDoc, deleteDoc, getDoc, getDocFromCache, getDocsFromCache, getDocs, writeBatch, terminate, clearIndexedDbPersistence, Bytes} from 'firebase/firestore';
 import {CONFIG} from './config.js';
-import {b64u, flatten} from './core.js';
+import {b64u, flatten, notePics} from './core.js';
 import {now} from './clock.js';
 
 export const EMU = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -214,7 +214,7 @@ export function picSrc(id) {
 /** 백업에 넣을 그림 {id: {key, mime, w, h, b64}}. 메모가 가리키는 그림만. miss = 이 기기에 없고 서버에서도 못 받은 장 수. */
 export async function backupPics() {
   const ids = new Set();
-  for (const n of Object.values(st.notes)) for (const p of n.pics || []) if (p?.id) ids.add(p.id);
+  for (const n of Object.values(st.notes)) for (const p of notePics(n)) ids.add(p.id);
   const pics = {}; let miss = 0;
   for (const id of ids) {
     const d = await picDoc(id).catch(() => null);
@@ -222,7 +222,7 @@ export async function backupPics() {
   }
   return {pics, miss};
 }
-export const picCount = noteMap => Object.values(noteMap || {}).reduce((a, n) => a + (n?.pics || []).length, 0);
+export const picCount = noteMap => Object.values(noteMap || {}).reduce((a, n) => a + notePics(n).length, 0);
 
 /* ---------- 문항 불러오기(3-3장) ---------- */
 async function sha12(text) {

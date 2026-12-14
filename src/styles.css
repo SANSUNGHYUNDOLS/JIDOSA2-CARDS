@@ -293,3 +293,5 @@ body:has(#upd:not([hidden])) #net{top:calc(96px + var(--fsadd))} /* 새 판 띠�
 #pv.z .pvbox img{position:static;max-width:none;max-height:none;margin:0;height:auto}
 .pvp,.pvq{position:absolute;top:50%;transform:translateY(-50%);min-width:48px;min-height:72px;border:0;border-radius:12px;background:rgba(0,0,0,.5);color:#fff;font-size:2rem;cursor:pointer}
 .pvp{left:6px}.pvq{right:6px}
+.more details.tipall{border:0;margin-top:2px}.more .tipall summary{min-height:40px;font-weight:700;color:var(--com);font-size:.9375rem}.more .db details.tipall summary::after{content:"▾";font-size:1rem;margin-left:6px}.more .db details.tipall[open] summary::after{content:"▴"}.more .tipall p{color:var(--mute)}
+.othm{margin-top:10px}

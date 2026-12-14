@@ -101,9 +101,9 @@ await step('1. 로그인과 문항 불러오기(가상 기기 A)', async () => {
   return t;
 });
 
-await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답이 없음, 핵심어·두문자 힌트는 물음마다(공통은 두 형 모두)', async () => {
+await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답이 없음, 핵심어·두문자 힌트와 외우는 법 팁은 물음마다(공통은 두 형 모두)', async () => {
   const bad = await J(pA, () => {
-    const {st, card, S} = window.__jd, out = []; let n = 0, nm = 0;
+    const {st, card, S} = window.__jd, out = []; let n = 0, nm = 0, nt = 0;
     for (const q of st.qs) for (const mode of (q.kind === '공통' ? ['규칙형', '지침형'] : [null])) {
       card.openOne(q.key); if (mode) S.card.mode = mode; card.renderCard();
       for (let si = 0; si < q.subs.length; si++) {
@@ -120,14 +120,22 @@ await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답�
         if (!document.querySelectorAll('.ans .it').length) out.push(q.no + ' 물음' + si + ' 정답 항목 없음');
         if ([...document.querySelectorAll('.ans .it .tx')].some(e => !e.textContent.trim())) out.push(q.no + ' 빈 정답');
         if (!document.querySelector('.stem').textContent.trim()) out.push(q.no + ' 빈 문제 글');
+        // 외우는 법 팁: 이 물음 몫만, 물음이 여럿이고 몫이 전체와 다르면 접은 '문항 전체 팁 보기'
+        const multi = q.subs.length > 1 && Array.isArray(q.tipq), tq = multi ? q.tipq[si] : q.tip;
+        const wu = [...document.querySelectorAll('.more > details')].find(d => d.querySelector('summary')?.textContent === '외우는 법');
+        const ps = wu ? [...wu.querySelectorAll(':scope > .db > p')].map(p => p.textContent) : [], all = wu?.querySelector('details.tipall');
+        if (tq && !ps.includes(tq)) out.push(q.no + ' 물음' + si + ' 팁이 안 보임');
+        if (multi && tq !== q.tip && (ps.includes(q.tip) || all?.querySelector('p')?.textContent !== q.tip)) out.push(q.no + ' 물음' + si + ' 문항 전체 팁');
+        if ((!multi || tq === q.tip) && all) out.push(q.no + ' 물음' + si + ' 쓸데없는 전체 팁 접기');
+        if (multi && tq !== q.tip) nt++;
         if (si < q.subs.length - 1) card.nextSub();
       }
     }
     S.sess = null; S.card = null;
-    return {out, n, nm};
+    return {out, n, nm, nt};
   });
   assert(!bad.out.length, bad.out.slice(0, 10).join(' / '));
-  return '물음 화면 ' + bad.n + '개 확인, 두문자가 있는 물음 화면 ' + bad.nm + '개';
+  return '물음 화면 ' + bad.n + '개 확인, 두문자가 있는 물음 화면 ' + bad.nm + '개, 물음 몫 팁과 문항 전체 팁 접기 ' + bad.nt + '개';
 });
 
 await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 시간을 고르면 저장되고 새로 고쳐도 남음, 오늘 화면 회독 막대·문항 지도에 반영', async () => {
@@ -664,6 +672,45 @@ await step('17. 내 메모: 없으면 입력·저장하면 보기 화면(글머�
   assert(!(await listDocs(UID, 'pic')).length, '뺀 그림 문서가 남음');
   await tap(pB, '[data-act=memoClose]');
   return `그림 ${W}×${H} webp ${Math.round(bytes.length / 1024)}KB(원본 3000×2000 PNG ${Math.round(fs.statSync(f1).size / 1024)}KB) · 보기·수정·취소 · B에 보임 · 백업·복원 · B에서 빼면 지워짐 / ${cmp}`;
+});
+
+const qMS = take(q => q.subs.length >= 3 && q.kind !== '공통' && Array.isArray(q.tipq) && q.tipq[0] && q.tipq[1] && q.tipq[0] !== q.tipq[1]);
+await step('18. 물음이 여럿인 문항: 메모·키워드·보이는 때는 물음마다(물음 1은 예전 메모 칸), 다른 기기에도 물음별로', async () => {
+  const side = p => J(p, () => document.querySelector('.side .memo')?.innerText || '');
+  const kwHint = p => J(p, () => { const S = window.__jd.S; S.card.hint = 1; window.__jd.card.renderCard(); return [...document.querySelectorAll('.hint p b')].some(b => b.textContent.startsWith('내 키워드')); });
+  await open(pA, qMS.key); await J(pA, () => window.__jd.card.reveal());
+  assert(!(await side(pA)), '메모가 없는데 메모 칸');
+  await tap(pA, '[data-act=memo]'); await pA.waitForSelector('#mmemo');
+  const h1 = await text(pA, '#sheet h2');
+  await pA.type('#mkw', '물음일키'); await pA.type('#mmemo', '물음1 메모'); await tap(pA, '[data-act=memoSave]'); await pA.waitForSelector('[data-act=memoEdit]');
+  const v1 = await text(pA, '#sheet h2');
+  await tap(pA, '[data-act=memoClose]'); await waitFor(pA, () => !window.__jd.S.sheet);
+  assert(/물음1 메모/.test(await side(pA)) && await kwHint(pA), '물음 1 메모 칸·내 키워드 힌트');
+  // 물음 2: 물음 1 메모·키워드가 안 보이고, 메모를 누르면 빈 입력 화면
+  await J(pA, () => { window.__jd.card.nextSub(); }); await waitFor(pA, () => window.__jd.S.card.si === 1); await J(pA, () => window.__jd.card.reveal());
+  assert(!(await side(pA)) && !(await kwHint(pA)), '물음 2에 물음 1 메모나 키워드가 보임');
+  await tap(pA, '[data-act=memo]'); await pA.waitForSelector('#mmemo');
+  const e2 = await J(pA, () => ({h: document.querySelector('#sheet h2').textContent, m: document.getElementById('mmemo').value, k: document.getElementById('mkw').value}));
+  assert(e2.h === '물음 2 메모 고치기' && !e2.m && !e2.k, '물음 2 입력 화면 ' + JSON.stringify(e2));
+  await pA.type('#mmemo', '물음2 메모'); await tap(pA, '[data-act=memoSide][data-v=q]'); await tap(pA, '[data-act=memoSave]'); await pA.waitForSelector('[data-act=memoEdit]');
+  const v2 = await J(pA, () => ({h: document.querySelector('#sheet h2').textContent, o: document.querySelector('#sheet .othm')?.textContent || ''}));
+  assert(h1 === '물음 1 메모 고치기' && v1 === '물음 1 메모' && v2.h === '물음 2 메모' && /물음 1에도 메모가 있어요/.test(v2.o), '제목·다른 물음 안내 ' + JSON.stringify([h1, v1, v2]));
+  await tap(pA, '[data-act=memoClose]'); await waitFor(pA, () => !window.__jd.S.sheet);
+  const nd = await J(pA, k => window.__jd.st.notes[k], qMS.key);
+  assert(nd.memo === '물음1 메모' && nd.kw[0] === '물음일키' && nd.side !== 'q' && nd.subs['1'].memo === '물음2 메모' && nd.subs['1'].side === 'q' && !nd.subs['1'].kw.length, '메모 문서 ' + JSON.stringify(nd));
+  // 물음 3은 아직 메모 없음, 물음 2 메모는 '문제와 함께'라 정답을 열기 전에도 물음 2에서만 보임
+  await J(pA, () => { window.__jd.card.nextSub(); }); await waitFor(pA, () => window.__jd.S.card.si === 2);
+  assert(!(await side(pA)), '물음 3에 다른 물음 메모');
+  // 다른 기기(B): 물음별로 받음
+  await waitFor(pB, k => window.__jd.st.notes[k]?.subs?.['1']?.memo === '물음2 메모', qMS.key, 15000);
+  await open(pB, qMS.key);
+  assert(!(await side(pB)), 'B 물음 1: 정답 전에 메모가 보임(정답을 연 뒤로 둔 메모)');
+  await J(pB, () => { window.__jd.card.nextSub(); }); await waitFor(pB, () => window.__jd.S.card.si === 1);
+  const b2 = await side(pB);
+  assert(/물음2 메모/.test(b2) && !/물음1 메모/.test(b2), 'B 물음 2 메모 칸 ' + b2);
+  // 골라 보기 '내 메모' 묶음에 들어감
+  assert(await J(pA, k => window.__jd.C.noteAny(window.__jd.st.notes[k]), qMS.key), '내 메모 묶음');
+  return `${qMS.no}: 물음 1·2 메모 따로, 물음 2 '문제와 함께', 다른 물음 안내, B에도 물음별로`;
 });
 
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
