@@ -101,9 +101,9 @@ await step('1. 로그인과 문항 불러오기(가상 기기 A)', async () => {
   return t;
 });
 
-await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답이 없음, 핵심어·두문자 힌트와 외우는 법 팁은 물음마다(공통은 두 형 모두)', async () => {
+await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답이 없음, 핵심어·두문자 힌트와 외우는 법 팁은 물음마다(공통은 두 형 모두), 공통 항목은 형에 맞는 문구와 비교 줄', async () => {
   const bad = await J(pA, () => {
-    const {st, card, S} = window.__jd, out = []; let n = 0, nm = 0, nt = 0;
+    const {st, card, S} = window.__jd, out = []; let n = 0, nm = 0, nt = 0, nj = 0;
     for (const q of st.qs) for (const mode of (q.kind === '공통' ? ['규칙형', '지침형'] : [null])) {
       card.openOne(q.key); if (mode) S.card.mode = mode; card.renderCard();
       for (let si = 0; si < q.subs.length; si++) {
@@ -128,14 +128,25 @@ await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답�
         if (multi && tq !== q.tip && (ps.includes(q.tip) || all?.querySelector('p')?.textContent !== q.tip)) out.push(q.no + ' 물음' + si + ' 문항 전체 팁');
         if ((!multi || tq === q.tip) && all) out.push(q.no + ' 물음' + si + ' 쓸데없는 전체 팁 접기');
         if (multi && tq !== q.tip) nt++;
+        // 공통 문항: 지침형이면 지침 원문 문구가 정답, 다른 쪽 문구는 비교 줄, 수치 다름 표시
+        if (mode) for (const a of q.subs[si].common || []) if (a.tj) {
+          const want = mode === '지침형' ? a.tj : a.t, oth = mode === '지침형' ? a.t : a.tj;
+          const hit = [...document.querySelectorAll('.ans .grp.com .it .tx')].find(e => e.textContent.startsWith(want)); // 앞부분이 같은 항목이 있어 글 전체로 찾음
+          if (!hit) { out.push(q.no + ' ' + mode + ' 물음' + si + ' 형에 맞는 공통 문구 없음'); continue; }
+          const o = hit.querySelector('em.oth');
+          if (!o || o.querySelector('b')?.textContent !== (mode === '지침형' ? '규칙' : '지침') || !o.textContent.includes(oth)) out.push(q.no + ' ' + mode + ' 물음' + si + ' 비교 문구');
+          if (!!a.numd !== !!hit.querySelector('b.numd')) out.push(q.no + ' ' + mode + ' 물음' + si + ' 수치 다름 표시');
+          nj++;
+        }
         if (si < q.subs.length - 1) card.nextSub();
       }
     }
     S.sess = null; S.card = null;
-    return {out, n, nm, nt};
+    return {out, n, nm, nt, nj};
   });
   assert(!bad.out.length, bad.out.slice(0, 10).join(' / '));
-  return '물음 화면 ' + bad.n + '개 확인, 두문자가 있는 물음 화면 ' + bad.nm + '개, 물음 몫 팁과 문항 전체 팁 접기 ' + bad.nt + '개';
+  assert(bad.nj === 122, '지침 문구 항목 화면 ' + bad.nj + '개(122개여야 함)');
+  return '물음 화면 ' + bad.n + '개 확인, 두문자가 있는 물음 화면 ' + bad.nm + '개, 물음 몫 팁과 문항 전체 팁 접기 ' + bad.nt + '개, 공통 항목 두 형 문구 ' + bad.nj + '개';
 });
 
 await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 시간을 고르면 저장되고 새로 고쳐도 남음, 오늘 화면 회독 막대·문항 지도에 반영', async () => {

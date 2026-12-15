@@ -70,8 +70,10 @@ export const isAlt = (q, mode) => isCommon(q) && !!mode && !!q.stem_src && mode 
 export const stemOf = (q, mode) => (isAlt(q, mode) && q.alt) ? q.alt : q.stem;
 /**
  * 핵심어 힌트를 물음마다 나눈다. basic.json의 key 글은 물음이 여럿이면 '물음1 … / 물음2 …'(사이는 ' / ' 또는 ' · ')로 적혀 있다.
- * 공통 문항은 다른 형의 조각([규] 또는 [지]로 시작)을 뺀다.
+ * 공통 문항은 다른 형의 조각([규]·'규칙 ' 또는 [지]·'지침 '으로 시작)을 뺀다.
  */
+/** 공통 문항 힌트에서 다른 형의 조각('[규]'·'규칙 ' 또는 '[지]'·'지침 '으로 시작)을 뺀다. */
+const dropOther = (part, mode) => { const re = mode === '지침형' ? /^(\[규\]|규칙\s)/ : /^(\[지\]|지침\s)/; return part.split(/\s+\/\s+/).filter(p => !re.test(p)).join(' / '); };
 export function kwordOf(q, si, mode) {
   const t = String(q.kword || '');
   let part = t;
@@ -82,13 +84,13 @@ export function kwordOf(q, si, mode) {
     if (hit) { const nx = idx.find(x => x.s > hit.s); part = t.slice(hit.e, nx ? nx.s : t.length).trim(); }
     else if (idx.length) part = '';
   }
-  if (isCommon(q) && mode) { const other = mode === '지침형' ? '[규]' : '[지]'; part = part.split(/\s+\/\s+/).filter(p => !p.startsWith(other)).join(' / '); }
+  if (isCommon(q) && mode) part = dropOther(part, mode);
   return part;
 }
 /**
  * 두문자 힌트를 물음마다 나눈다. 물음이 여럿인 문항의 mnem 글은 '물음1 … / 물음1·2 … / 물음3 …'처럼 적혀 있고,
  * 표시 뒤부터 다음 표시 앞까지가 그 물음 몫이다(여러 물음에 함께 쓰는 조각은 '물음1·2'). 표시가 없으면 문항 전체를 보인다.
- * 공통 문항은 다른 형의 조각([규] 또는 [지]로 시작)을 뺀다.
+ * 공통 문항은 다른 형의 조각([규]·'규칙 ' 또는 [지]·'지침 '으로 시작)을 뺀다.
  */
 export function mnemOf(q, si, mode) {
   const t = String(q.mnem || '');
@@ -101,7 +103,7 @@ export function mnemOf(q, si, mode) {
       part = [head, ...idx.map((x, i) => x.ns.includes(si + 1) ? t.slice(x.e, i + 1 < idx.length ? idx[i + 1].s : t.length).trim() : '')].filter(Boolean).join(' / ');
     }
   }
-  if (isCommon(q) && mode) { const other = mode === '지침형' ? '[규]' : '[지]'; part = part.split(/\s+\/\s+/).filter(p => !p.startsWith(other)).join(' / '); }
+  if (isCommon(q) && mode) part = dropOther(part, mode);
   return part;
 }
 /** 내가 고친 힌트를 두는 자리(note 문서의 hints 칸). 물음마다, 공통 문항은 형마다 따로. */
@@ -115,7 +117,12 @@ export function subModel(q, si, mode) {
     const side = mode === '지침형' ? 'ji' : 'kyu', other = side === 'ji' ? 'kyu' : 'ji';
     const mk = (arr, g) => (arr || []).map((a, k) => ({id: si + '-' + g + '-' + k, t: a.t, r: a.r, n: a.n || ''}));
     const nm = {kyu: '[규] 기준규칙에만', ji: '[지] 지침에만'};
-    const C = mk(s.common, 'c'), K = mk(s[side], side[0]), O = mk(s[other], other[0]);
+    // 공통 항목: 지침형이면 지침 원문 문구(tj)가 있으면 그것을 정답으로, 다른 쪽 문구는 o(비교용). k0 = 항목 메모·놓친 항목 열쇠(규칙 문구, 형과 상관없이 같음)
+    const C = (s.common || []).map((a, k) => {
+      const ji = side === 'ji' && !!a.tj;
+      return {id: si + '-c-' + k, t: ji ? a.tj : a.t, k0: a.t, o: a.tj ? (ji ? a.t : a.tj) : '', ol: a.tj ? (ji ? '규칙' : '지침') : '', r: a.r, n: a.n || '', numd: !!a.numd};
+    });
+    const K = mk(s[side], side[0]), O = mk(s[other], other[0]);
     groups.push({tag: 'com', title: '공통', items: C});
     groups.push({tag: side, title: nm[side], items: K, none: s[side + '_none']});
     groups.push({tag: other, title: nm[other], items: O, dim: true, note: (other === 'ji' ? '지침형' : '규칙형') + '일 때 쓰는 항목'});
@@ -132,6 +139,8 @@ export function subModel(q, si, mode) {
   // n: 정답 항목보다 적게 써도 될 때 그 수('N가지만 쓰면 됨'), 아니면 0
   return {label: s.label, q: subQ(q, si, mode), groups, rel, req, n: req < rel.length ? req : 0};
 }
+/** 항목 메모·놓친 항목의 열쇠: 항목 글 앞 40자(공통 항목은 형과 상관없이 규칙 문구). */
+export const imKey = it => (it.k0 || it.t).slice(0, 40);
 /* ---------- 체크(선택) ---------- */
 export const hitsOf = (checks, m) => m.rel.filter(it => checks[it.id]).length;
 /**
@@ -145,7 +154,7 @@ export function checkTally(q, mode, checks, ck) {
     if (!ck?.[si]) continue;
     const m = subModel(q, si, mode);
     need += m.req; got += Math.min(hitsOf(checks, m), m.req);
-    for (const it of m.rel.slice(0, 40)) if (!checks[it.id]) missed.push(it.t.slice(0, 40));
+    for (const it of m.rel.slice(0, 40)) if (!checks[it.id]) missed.push(imKey(it));
   }
   return need ? {got, need, missed} : null;
 }

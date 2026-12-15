@@ -143,6 +143,8 @@ textarea:focus,input:focus,select:focus{outline:2px solid var(--com);outline-off
 .tx em{display:block;font-style:normal;font-size:.8125rem;color:var(--mute);margin-top:3px}
 .tx em.ai{font-weight:700}.tx em.hit{color:var(--o)}.tx em.part{color:var(--t)}.tx em.miss{color:var(--x)}
 .tx em.im{color:var(--com);font-weight:600}
+.tx em.oth{font-size:.75rem;line-height:1.45}.tx em.oth b{font-weight:700;margin-right:5px;color:var(--mute)}
+.tx b.numd{display:inline-block;font-size:.6875rem;font-weight:700;color:var(--t);border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:1px;white-space:nowrap}
 mark{background:var(--hlbg);color:inherit;border-radius:3px;padding:0 1px;box-shadow:inset 0 -2px 0 var(--hl)}
 details.grp>summary{cursor:pointer;font-size:.875rem;font-weight:700;color:var(--mute);min-height:44px;display:flex;align-items:center}
 .dim .it{opacity:.62;cursor:default}

@@ -328,3 +328,29 @@ test('외우는 법 팁과 내 메모를 물음별로', () => {
   assert.equal(C.noteAny({subs: {1: {memo: '있음'}}}), true);
   assert.equal(C.noteAny({hints: {'0': {m: 'x'}}}), true);
 });
+
+test('공통 문항: 지침형이면 공통 항목도 지침 원문 문구, 다른 쪽 문구는 비교, 수치 다름, 항목 메모 열쇠는 그대로', () => {
+  const q = Q('A-가설-규-24-01'), a = q.subs[0].common[4]; // 발판과 벽 사이 15cm(규) · 벽면과의 이격거리 20cm(지)
+  assert.ok(a.tj && a.numd);
+  const r = C.subModel(q, 0, '규칙형'), j = C.subModel(q, 0, '지침형');
+  const ri = r.groups[0].items[4], ji = j.groups[0].items[4];
+  assert.equal(ri.t, a.t); assert.equal(ri.ol, '지침'); assert.equal(ri.o, a.tj);
+  assert.equal(ji.t, a.tj); assert.equal(ji.ol, '규칙'); assert.equal(ji.o, a.t);
+  assert.ok(ri.numd && ji.numd); assert.equal(ri.id, ji.id); assert.equal(C.imKey(ri), C.imKey(ji)); assert.equal(C.imKey(ji), a.t.slice(0, 40));
+  assert.ok(j.rel.some(it => it.t.startsWith('(목재사다리) 벽면과의 이격거리는 20센티미터'))); // 체크·첫 글자·AI 채점 항목
+  assert.ok(!r.rel.some(it => it.t.startsWith('(목재사다리) 벽면과의 이격거리는')));
+  assert.ok(!a.n && ri.n === '' && ji.n === ''); // 예전 '지침 표현' 메모는 tj와 겹쳐 데이터에서 뺌
+  const t = C.checkTally(q, '지침형', {}, {0: true}); assert.ok(t.missed.includes(a.t.slice(0, 40))); // 놓친 항목 열쇠도 규칙 문구
+  const q2 = Q('S-거푸집-지콘-8-01'), it2 = C.subModel(q2, 0, '지침형').groups[0].items[0]; // 두 문구가 같은 항목은 그대로
+  assert.equal(it2.t, q2.subs[0].common[0].t); assert.equal(it2.o, ''); assert.equal(it2.numd, false);
+  let n = 0; for (const x of QS) if (C.isCommon(x)) for (const s of x.subs) for (const c of s.common || []) if (c.tj) n++;
+  assert.equal(n, 61);
+});
+
+test('공통 문항 두문자·핵심어: "규칙 …"·"지침 …" 조각도 다른 형이면 뺌', () => {
+  const q = Q('A-가설-규-379-01');
+  assert.equal(C.mnemOf(q, 0, '규칙형'), '규칙 견울배속'); assert.equal(C.mnemOf(q, 0, '지침형'), '지침 경커살');
+  assert.equal(C.mnemOf(Q('S-가설-규-59-01'), 0, '지침형'), ''); // 지침 조각이 없는 문항
+  assert.equal(C.mnemOf(Q('S-콘크리트-지콘-17-01'), 0, '규칙형'), '공통 5 점감보양편');
+  assert.equal(C.mnemOf(Q('A-가설-규-23-01'), 0, '지침형'), '공통 견경안계(30도) / [지] 정폭목지발장못'); // 예전 표시는 그대로
+});
