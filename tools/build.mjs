@@ -18,7 +18,9 @@ await esbuild.build({entryPoints: [path.join(src, 'styles.css')], bundle: true, 
 fs.copyFileSync(path.join(src, 'index.html'), path.join(out, 'index.html'));
 fs.copyFileSync(path.join(src, 'manifest.webmanifest'), path.join(out, 'manifest.webmanifest'));
 for (const f of fs.readdirSync(path.join(src, 'icons'))) fs.copyFileSync(path.join(src, 'icons', f), path.join(out, f));
+const EXTRA = ['pen-test.html']; // 앱과 따로 여는 페이지(오프라인 캐시에 넣지 않음)
 const files = ['./', ...fs.readdirSync(out).sort().map(f => './' + f)];
+for (const f of EXTRA) fs.copyFileSync(path.join(src, f), path.join(out, f));
 fs.writeFileSync(path.join(out, 'sw.js'), fs.readFileSync(path.join(src, 'sw.js'), 'utf8').replace("'__VER__'", JSON.stringify(VER)).replace('__FILES__', JSON.stringify(files)));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 const kb = f => (fs.statSync(path.join(out, f)).size / 1024).toFixed(1) + 'KB';

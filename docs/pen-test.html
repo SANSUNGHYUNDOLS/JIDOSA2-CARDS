@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>S펜 신호 확인</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;background:#f4f6f7;color:#16222a;line-height:1.5}
+  main{max-width:900px;margin:0 auto;padding:16px}
+  h1{font-size:1.25rem;margin:4px 0 8px}
+  ol{margin:0 0 10px;padding-left:1.3em}
+  li{margin:2px 0}
+  .note{color:#5b6b75;font-size:.875rem;margin:4px 0 10px}
+  .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 10px}
+  .sum div{background:#fff;border:1px solid #d5dde2;border-radius:12px;padding:8px 10px}
+  .sum b{display:block;font-size:1.0625rem}
+  .sum span{font-size:.8125rem;color:#5b6b75}
+  .ok b{color:#0b7a3e}.no b{color:#a23b2a}
+  #pad{display:block;width:100%;height:42vh;min-height:240px;background:#fff;border:2px solid #16222a;border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  .row{display:flex;gap:8px;margin:10px 0}
+  button{font:inherit;font-weight:700;padding:10px 14px;border-radius:10px;border:1px solid #16222a;background:#fff;color:#16222a}
+  #log{font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;background:#fff;border:1px solid #d5dde2;border-radius:12px;padding:8px 10px;margin:0;white-space:pre-wrap;word-break:break-all;min-height:120px}
+  .ua{color:#5b6b75;font-size:.75rem;margin-top:8px;word-break:break-all}
+</style>
+</head>
+<body>
+<main>
+  <h1>S펜 신호 확인</h1>
+  <ol>
+    <li>S펜으로 아래 판에 그냥 한 줄 그어요.</li>
+    <li>옆 단추를 누른 채 판에 한 줄 그어요.</li>
+    <li>옆 단추를 누른 채 펜을 판 위에 띄워서(닿지 않게) 움직여요.</li>
+    <li>이 화면 전체를 캡처해 보내 주세요.</li>
+  </ol>
+  <p class="note">이 페이지는 아무것도 저장하거나 보내지 않아요. 단추 신호가 오면 그 획은 빨갛게 그려져요.</p>
+  <div class="sum">
+    <div id="sPen" class="no"><b>아직 없음</b><span>S펜으로 인식</span></div>
+    <div id="sSide" class="no"><b>아직 없음</b><span>옆 단추 신호</span></div>
+    <div id="sErase" class="no"><b>아직 없음</b><span>지우개 끝 신호</span></div>
+    <div id="sStroke"><b>0개</b><span>그은 획(빨강 0)</span></div>
+    <div id="sCancel"><b>0번</b><span>중간에 끊김·길게 누름 메뉴</span></div>
+  </div>
+  <canvas id="pad" aria-label="펜으로 그어 보는 판"></canvas>
+  <div class="row"><button id="clr" type="button">판·기록 지우기</button></div>
+  <pre id="log" aria-live="polite"></pre>
+  <p class="ua" id="ua"></p>
+</main>
+<script>
+(() => {
+  const pad = document.getElementById('pad'), g = pad.getContext('2d'), logEl = document.getElementById('log');
+  const t0 = performance.now(), lines = [], last = new Map();
+  const st = {pen: false, side: false, erase: false, strokes: 0, red: 0, cancel: 0, ctx: 0};
+  let dpr = 1;
+  function fit() {
+    dpr = window.devicePixelRatio || 1;
+    const r = pad.getBoundingClientRect();
+    pad.width = Math.round(r.width * dpr); pad.height = Math.round(r.height * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.lineCap = g.lineJoin = 'round';
+  }
+  fit(); addEventListener('resize', fit);
+  const sideOf = e => (e.buttons & 2) !== 0 || e.button === 2;
+  const eraseOf = e => (e.buttons & 32) !== 0 || e.button === 5;
+  function show() {
+    const set = (id, on, yes) => { const el = document.getElementById(id); el.className = on ? 'ok' : 'no'; el.querySelector('b').textContent = on ? yes : '아직 없음'; };
+    set('sPen', st.pen, '됨(pen)'); set('sSide', st.side, '받음'); set('sErase', st.erase, '받음');
+    document.querySelector('#sStroke b').textContent = st.strokes + '개';
+    document.querySelector('#sStroke span').textContent = '그은 획(빨강 ' + st.red + ')';
+    document.querySelector('#sCancel b').textContent = (st.cancel + st.ctx) + '번';
+    logEl.textContent = lines.slice(-60).reverse().join('\n');
+  }
+  function log(e, extra) {
+    const ms = Math.round(performance.now() - t0);
+    const s = '+' + ms + 'ms ' + e.type + (e.pointerType != null ? ' ' + (e.pointerType || '?') : '') +
+      (e.button != null ? ' button ' + e.button : '') + (e.buttons != null ? ' buttons ' + e.buttons : '') +
+      (e.pressure != null ? ' 압력 ' + e.pressure.toFixed(2) : '') + (e.width != null ? ' 크기 ' + Math.round(e.width) + '×' + Math.round(e.height) : '') + (extra ? ' ' + extra : '');
+    lines.push(s); if (lines.length > 400) lines.splice(0, 100);
+  }
+  const live = new Map(); // pointerId → 마지막 점
+  function seen(e) {
+    if (e.pointerType === 'pen') st.pen = true;
+    if (e.pointerType === 'pen' && sideOf(e)) st.side = true;
+    if (e.pointerType === 'pen' && eraseOf(e)) st.erase = true;
+  }
+  function at(e) { const r = pad.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  function color(e) { return e.pointerType === 'touch' ? '#9aa7ae' : (sideOf(e) || eraseOf(e)) ? '#d0342c' : '#16222a'; }
+  function down(e) {
+    e.preventDefault(); seen(e); log(e);
+    try { pad.setPointerCapture(e.pointerId); } catch (x) {}
+    if ((e.buttons & 33) !== 0 || ((e.buttons & 2) !== 0 && e.pressure > 0) || e.pointerType === 'touch') begin(e);
+    show();
+  }
+  function begin(e) {
+    live.set(e.pointerId, {p: at(e), red: false}); st.strokes++;
+    const [x, y] = at(e); g.fillStyle = color(e); g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill();
+  }
+  function move(e) {
+    seen(e);
+    const k = e.pointerType + '|' + e.buttons + '|' + e.button, l = last.get(e.pointerId);
+    if (!l || l.k !== k) { log(e, '(움직임)'); last.set(e.pointerId, {k, n: 1, i: lines.length - 1}); }
+    else { l.n++; lines[l.i] = lines[l.i].replace(/ \(움직임( ×\d+)?\)$/, ' (움직임 ×' + l.n + ')'); }
+    const touching = (e.buttons & 33) !== 0 || ((e.buttons & 2) !== 0 && e.pressure > 0);
+    let s = live.get(e.pointerId);
+    if (!s && touching && e.pointerType === 'pen') { log(e, '← 단추 때문에 down 대신 move로 닿음'); begin(e); s = live.get(e.pointerId); }
+    if (s && e.pointerType === 'pen' && !touching) { live.delete(e.pointerId); log(e, '← 단추 때문에 up 대신 move로 뗌'); show(); return; }
+    if (s) {
+      e.preventDefault();
+      const [x, y] = at(e); g.strokeStyle = color(e); g.lineWidth = e.pointerType === 'touch' ? 6 : 1.5 + (e.pressure || .5) * 3;
+      g.beginPath(); g.moveTo(s.p[0], s.p[1]); g.lineTo(x, y); g.stroke(); s.p = [x, y];
+      if (!s.red && (sideOf(e) || eraseOf(e))) { s.red = true; st.red++; }
+    }
+    show();
+  }
+  function up(e) {
+    seen(e); log(e); live.delete(e.pointerId); last.delete(e.pointerId);
+    if (e.type === 'pointercancel') st.cancel++;
+    show();
+  }
+  pad.addEventListener('pointerdown', down);
+  pad.addEventListener('pointermove', move);
+  pad.addEventListener('pointerup', up);
+  pad.addEventListener('pointercancel', up);
+  pad.addEventListener('lostpointercapture', e => { log(e); show(); });
+  pad.addEventListener('contextmenu', e => { e.preventDefault(); st.ctx++; log(e); show(); });
+  pad.addEventListener('auxclick', e => { log(e); show(); });
+  for (const t of ['mousedown', 'mouseup']) pad.addEventListener(t, e => { if (e.buttons || e.button) { log(e); show(); } });
+  for (const t of ['touchstart', 'touchend', 'touchcancel']) pad.addEventListener(t, e => {
+    const c = e.changedTouches[0]; log({type: t}, c ? '(' + (c.touchType || 'direct') + ', 힘 ' + (c.force || 0).toFixed(2) + ', 반지름 ' + Math.round(c.radiusX || 0) + ')' : ''); show();
+  }, {passive: true});
+  addEventListener('keydown', e => { log({type: 'keydown'}, e.key + ' / ' + e.code); show(); });
+  addEventListener('selectstart', e => { if (e.target === pad) e.preventDefault(); });
+  document.getElementById('clr').addEventListener('click', () => {
+    g.clearRect(0, 0, pad.width, pad.height); lines.length = 0; last.clear(); live.clear();
+    Object.assign(st, {pen: false, side: false, erase: false, strokes: 0, red: 0, cancel: 0, ctx: 0}); show();
+  });
+  const ua = navigator.userAgent.match(/(Chrome|SamsungBrowser|Firefox)\/[\d.]+/g) || [];
+  document.getElementById('ua').textContent = '브라우저 ' + (ua.join(' · ') || '알 수 없음') + ' · 터치 점 ' + navigator.maxTouchPoints + ' · 화면 ' + innerWidth + '×' + innerHeight + ' · 배율 ' + dpr;
+  show();
+})();
+</script>
+</body>
+</html>

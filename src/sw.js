@@ -13,7 +13,8 @@ self.addEventListener('fetch', e => {
   const u = new URL(r.url);
   if (u.origin !== self.location.origin) return;
   if (r.mode === 'navigate') {
-    e.respondWith(caches.open(CACHE).then(c => c.match('./index.html')).then(m => m || fetch(r)));
+    const s = new URL(self.registration.scope).pathname; // 앱 화면만 담아 둔 index.html로, 다른 페이지(S펜 신호 확인 등)는 그대로 받는다
+    if (u.pathname === s || u.pathname === s + 'index.html') e.respondWith(caches.open(CACHE).then(c => c.match('./index.html')).then(m => m || fetch(r)));
     return;
   }
   e.respondWith(caches.open(CACHE).then(c => c.match(r, {ignoreSearch: true})).then(m => m || fetch(r)));
