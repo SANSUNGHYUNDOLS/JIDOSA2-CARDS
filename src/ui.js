@@ -43,10 +43,11 @@ export function hl(text, kws) {
 }
 
 /* 아래에서 올라오는 창. alert·confirm 대신 쓴다. */
-export function openSheet(name, html) {
+export function openSheet(name, html, opt = {}) {
   const el = document.getElementById('sheet');
   S.sheet = name;
-  el.innerHTML = '<div class="sh" role="dialog" aria-modal="true">' + html + '</div>';
+  const sh = '<div class="sh' + (opt.cls ? ' ' + opt.cls : '') + '" role="dialog" aria-modal="true">' + html + '</div>';
+  el.innerHTML = opt.col ? '<div class="shcol wrap wide2">' + sh + '</div>' : sh; // col: 넓은 화면에서도 아래에서, 아래 막대 단추와 같은 왼쪽 칸에
   el.hidden = false;
   setTimeout(() => el.querySelector('[autofocus]')?.focus(), 30);
 }
@@ -61,7 +62,8 @@ export function ask(title, body, okText, fn, danger) {
   openSheet('ask', `<h2>${esc(title)}</h2>${body}<div class="row" style="margin-top:16px"><button class="sec wide" data-act="sheetClose" style="flex:1">취소</button><button class="pri" data-act="askOk" style="flex:1${danger ? ';background:var(--x)' : ''}">${esc(okText)}</button></div>`);
 }
 ACT.askOk = () => { const f = askCb; askCb = null; closeSheet(); f && f(); };
-ACT.sheetBg = (b, e) => { if (e.target === b && S.sheet !== 'memo') closeSheet(); };
+/** 창 바깥(어두운 곳)을 누름. 메모는 보기 화면일 때만 닫는다(고치는 중이면 그대로, 2026-12-17). */
+ACT.sheetBg = () => { if (S.sheet !== 'memo') closeSheet(); else if (S.memoMode === 'view') ACT.memoClose?.(); };
 
 export function toast(msg, ms = 3500) {
   let el = document.getElementById('toast');

@@ -311,3 +311,12 @@ body:has(#upd:not([hidden])) #net{top:calc(96px + var(--fsadd))} /* 새 판 띠�
 .inkpad{position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.ink.red .inkpad{border-color:color-mix(in srgb,var(--x) 45%,var(--line))}
 .inkpad canvas{display:block;width:100%;touch-action:none;cursor:crosshair}.inkpad i{display:none}.ink-k{color:var(--ink)}.ink-r{color:var(--x)}.ink-l{color:var(--line)}
 .inkn{font-size:.8125rem;color:var(--mute);margin:4px 0 0}
+/* 내 메모 창(2026-12-17): 내용만 넘기고 닫기·수정 줄은 창 맨 아래. 넓은 화면에서도 아래에서 올라와 아래 막대 단추와 같은 왼쪽 칸에 */
+.sh.mm{display:flex;flex-direction:column;overflow:hidden}
+.sh.mm .shb{flex:1 1 auto;min-height:0;overflow:auto;margin:-4px;padding:4px}
+.sh.mm .shf{flex:none;margin-top:12px}
+.shcol{display:contents}
+@media (min-width:960px){
+  #sheet .shcol{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,.78fr);gap:32px;align-self:flex-end;width:100%}
+  .shcol .sh{max-width:none;border-radius:18px 18px 0 0}
+}

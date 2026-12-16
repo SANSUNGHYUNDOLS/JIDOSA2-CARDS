@@ -74,9 +74,11 @@ function netStrip() {
 }
 
 /* ---------- 사건 ---------- */
+const isSheetBg = t => t?.id === 'sheet' || !!t?.classList?.contains('shcol');
+let bgDown = false; // 창 바깥에서 누르기 시작했나
+document.addEventListener('pointerdown', e => { bgDown = isSheetBg(e.target); }, true);
 document.addEventListener('click', e => {
-  const sh = document.getElementById('sheet');
-  if (e.target === sh) { ACT.sheetBg(sh, e); return; }
+  if (isSheetBg(e.target)) { if (bgDown) ACT.sheetBg(document.getElementById('sheet'), e); return; }
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
   const f = ACT[b.dataset.act]; if (f) f(b, e);
 });

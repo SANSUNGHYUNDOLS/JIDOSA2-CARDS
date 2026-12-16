@@ -859,6 +859,46 @@ await step('20. 손글씨: 위쪽 탭 셋(아래 쓰기 단추 없음), S펜·�
   return `펜·마우스 획, 손바닥 무시·손가락 넘기기 ${f2.after - f2.before}px, 지우개·옆 단추·되돌리기·모두 지우기, 빨간 펜, 폭 412에서 다시 그림(점 ${px.n}), 메모 그림 ${pic.w}×${pic.h}, 다시 풀기·다음 문항 빈 판`;
 });
 
+await step('21. 메모 단추: 정답 전 아래 막대 [힌트][메모][정답 보기], 메모 창의 닫기·취소가 그 자리(폭 412·700·1280), 긴 메모도 닫기·수정 줄은 창 맨 아래, 보기 화면은 바깥을 눌러 닫힘(고치는 중엔 안 닫힘)', async () => {
+  const qM = take(q => q.subs.length === 1 && !q.passage && q.kind !== '공통');
+  await go(pA, '#today');
+  const shut = () => J(pA, () => document.getElementById('sheet').hidden);
+  const spot = async (w, sel) => { // 아래 막대 '메모'를 눌러 열고, 같은 자리를 다시 눌러 닫는다
+    await pA.setViewport({width: w, height: 760});
+    await open(pA, qM.key);
+    const order = await J(pA, () => [...document.querySelectorAll('#bar .bb button')].map(b => b.dataset.act).join());
+    assert(order === 'hint,memo,rev', `폭 ${w} 아래 막대 ` + order);
+    const mb = await (await pA.$('#bar [data-act=memo]')).boundingBox(), x = mb.x + mb.width / 2, y = mb.y + mb.height / 2;
+    await pA.mouse.click(x, y); await pA.waitForSelector('#sheet .sh.mm ' + sel);
+    const cb = await (await pA.$('#sheet ' + sel)).boundingBox();
+    assert(x >= cb.x && x <= cb.x + cb.width && y >= cb.y && y <= cb.y + cb.height, `폭 ${w} 닫기 자리 ` + JSON.stringify({x, y, cb}));
+    await pA.mouse.click(x, y); await waitFor(pA, () => document.getElementById('sheet').hidden);
+    return Math.round(Math.abs(cb.y + cb.height / 2 - y));
+  };
+  const d0 = await spot(412, '[data-act=memoCancel]'); // 메모가 없으면 입력 화면의 취소
+  // 긴 메모(40줄)를 저장하면 보기 화면에서도 닫기·수정 줄이 창 맨 아래
+  await tap(pA, '#bar [data-act=memo]'); await pA.waitForSelector('#mmemo');
+  await J(pA, () => { document.getElementById('mmemo').value = Array.from({length: 40}, (_, i) => '- 긴 메모 줄 ' + (i + 1)).join('\n'); });
+  await tap(pA, '[data-act=memoSave]'); await pA.waitForSelector('#sheet [data-act=memoEdit]');
+  const lay = await J(pA, () => { const b = document.querySelector('#sheet .shb'), f = document.querySelector('#sheet .shf').getBoundingClientRect(); return {over: b.scrollHeight > b.clientHeight + 50, fb: Math.round(innerHeight - f.bottom)}; });
+  assert(lay.over && lay.fb >= 0 && lay.fb <= 40, '긴 메모 아래 줄 ' + JSON.stringify(lay));
+  await pA.mouse.click(5, 5); await waitFor(pA, () => document.getElementById('sheet').hidden); // 보기 화면: 바깥 누르면 닫힘
+  const ds = [];
+  for (const w of [412, 700, 1280]) ds.push(await spot(w, '[data-act=memoClose]'));
+  // 넓은 화면: 오른쪽 빈 칸을 눌러도 닫힘, 고치는 중엔 바깥을 눌러도 안 닫힘
+  await tap(pA, '#bar [data-act=memo]'); await pA.waitForSelector('#sheet [data-act=memoEdit]');
+  await pA.mouse.click(1100, 700); await waitFor(pA, () => document.getElementById('sheet').hidden);
+  await tap(pA, '#bar [data-act=memo]'); await pA.waitForSelector('#sheet [data-act=memoEdit]');
+  await tap(pA, '#sheet [data-act=memoEdit]'); await pA.waitForSelector('#mmemo');
+  await pA.mouse.click(5, 5); await sleep(200);
+  assert(!(await shut()) && await pA.$('#mmemo'), '고치는 중 바깥 누름에 닫힘');
+  await tap(pA, '#sheet [data-act=memoCancel]'); await pA.waitForSelector('#sheet [data-act=memoClose]');
+  await pA.screenshot({path: OUT + '/e21-memo-1280.png'});
+  await tap(pA, '#sheet [data-act=memoClose]'); await waitFor(pA, () => document.getElementById('sheet').hidden);
+  await pA.setViewport({width: 412, height: 900});
+  return `막대 힌트·메모·정답 보기, 닫기 자리 맞음(412 취소 / 412·700·1280 닫기, 세로 차이 ${[d0, ...ds].join('·')}px), 긴 메모 아래 줄 고정, 바깥 누름 닫힘(넓은 화면 오른쪽 칸 포함), 고치는 중엔 안 닫힘`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();

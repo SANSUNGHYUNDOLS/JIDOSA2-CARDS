@@ -222,7 +222,7 @@ export function renderBar() {
   const c = S.card, q = qOf(c.key), last = c.si === q.subs.length - 1, b = bar();
   b.hidden = false;
   if (!c.revealed) {
-    b.innerHTML = `<div class="wrap wide2"><div class="bb"><button data-act="hint" class="sec"${c.hint >= 3 ? ' disabled' : ''}>${c.hint >= 3 ? '힌트 끝' : '힌트 ' + (c.hint + 1) + '/3'}</button>
+    b.innerHTML = `<div class="wrap wide2"><div class="bb"><button data-act="hint" class="sec"${c.hint >= 3 ? ' disabled' : ''}>${c.hint >= 3 ? '힌트 끝' : '힌트 ' + (c.hint + 1) + '/3'}</button><button data-act="memo" class="sec" aria-label="내 메모(M)">메모</button>
       <button data-act="rev" class="pri wide">정답 보기</button></div></div>`;
   } else if (!last) {
     const m = C.subModel(q, c.si, c.mode);
@@ -554,35 +554,37 @@ function memoViewHtml(c, q, n, msg) {
   const im = its.length ? (c.revealed ? '<div class="imv"><h3>항목 메모</h3>' + its.map(it => `<p class="itx">${esc(it.t)}</p><p class="imm">${esc(n.items[C.imKey(it)])}</p>`).join('') + '</div>'
     : `<p class="hint2">항목 메모 ${its.length}개는 정답을 연 뒤에 보여요.</p>`) : '';
   const body = kw + tx + picsHtml(s.pics, 'big') + im;
-  return `<h2>${memoTitle(q, c.si)}</h2><p class="hint2">${esc(q.no)} · ${s.side === 'q' ? '문제와 함께 보여요' : '정답을 연 뒤에 보여요'}</p>${msg ? `<p class="saved" role="status">${esc(msg)}</p>` : ''}
-    <div class="memov">${body || '<p class="hint2">이 물음에 보일 메모가 없어요. 수정을 눌러 적어 보세요.</p>'}</div>${oth.length ? `<p class="hint2 othm">물음 ${oth.map(i => i + 1).join('·')}에도 메모가 있어요.</p>` : ''}
-    <div class="row" style="margin-top:16px"><button class="sec" data-act="memoClose" style="flex:1">닫기</button><button class="pri" data-act="memoEdit" style="flex:1">수정</button></div>`;
+  return `<div class="shb"><h2>${memoTitle(q, c.si)}</h2><p class="hint2">${esc(q.no)} · ${s.side === 'q' ? '문제와 함께 보여요' : '정답을 연 뒤에 보여요'}</p>${msg ? `<p class="saved" role="status">${esc(msg)}</p>` : ''}
+    <div class="memov">${body || '<p class="hint2">이 물음에 보일 메모가 없어요. 수정을 눌러 적어 보세요.</p>'}</div>${oth.length ? `<p class="hint2 othm">물음 ${oth.map(i => i + 1).join('·')}에도 메모가 있어요.</p>` : ''}</div>
+    <div class="row shf"><button class="sec" data-act="memoClose" style="flex:1">닫기</button><button class="pri" data-act="memoEdit" style="flex:1">수정</button></div>`;
 }
 function memoEditHtml(c, q, n, items) {
   const s = C.noteSub(n, c.si);
-  return `<h2>${memoTitle(q, c.si)} 고치기</h2><p class="hint2">${esc(q.no)} · 정답 원본은 그대로 두고 덧붙여요.</p>
+  return `<div class="shb"><h2>${memoTitle(q, c.si)} 고치기</h2><p class="hint2">${esc(q.no)} · 정답 원본은 그대로 두고 덧붙여요.</p>
     <label for="mkw">내 키워드</label><p class="hint2">외울 낱말을 쉼표로 나눠 적으면 정답에서 칠하고 힌트에서 먼저 보여요.</p><input type="text" id="mkw" value="${esc(s.kw.join(', '))}">
     <label for="mmemo">메모</label><p class="hint2">'- '로 시작한 줄은 글머리표로 보여요.</p><textarea id="mmemo" rows="6" maxlength="20000">${esc(s.memo)}</textarea>
     <label>그림</label>${picsHtml(S.memoPics, 'edit')}
     <div class="row"><button type="button" class="sec" data-act="picAdd">그림 넣기</button><input type="file" id="picf" data-chg="picf" accept="image/*" multiple hidden></div>
     <p class="hint2" id="picmsg" role="status">사진이나 캡처를 고르세요. 키보드가 있으면 Ctrl+V로 붙여 넣어도 돼요. 메모 하나에 ${PICS_PER_NOTE}장까지예요.</p>
     <label>보이는 때</label><div class="seg" role="group"><button data-act="memoSide" data-v="q" class="${S.memoSide === 'q' ? 'on' : ''}">문제와 함께</button><button data-act="memoSide" data-v="a" class="${S.memoSide === 'a' ? 'on' : ''}">정답을 연 뒤</button></div>
-    ${items.length ? '<div class="ims"><label>항목 메모</label>' + items.map((it, i) => `<p class="itx">${esc(it.t)}</p><input type="text" data-im="${i}" value="${esc(n.items?.[C.imKey(it)] || '')}" maxlength="300">`).join('') + '</div>' : '<p class="hint2">항목 메모는 정답을 연 뒤에 달 수 있어요.</p>'}
-    <div class="row" style="margin-top:16px"><button class="sec" data-act="memoCancel" style="flex:1">취소</button><button class="pri" data-act="memoSave" style="flex:1">저장</button></div>`;
+    ${items.length ? '<div class="ims"><label>항목 메모</label>' + items.map((it, i) => `<p class="itx">${esc(it.t)}</p><input type="text" data-im="${i}" value="${esc(n.items?.[C.imKey(it)] || '')}" maxlength="300">`).join('') + '</div>' : '<p class="hint2">항목 메모는 정답을 연 뒤에 달 수 있어요.</p>'}</div>
+    <div class="row shf"><button class="sec" data-act="memoCancel" style="flex:1">취소</button><button class="pri" data-act="memoSave" style="flex:1">저장</button></div>`;
 }
 /** 아직 올리지 않은 그림을 버린다(주소 풀기). */
 function memoDrop() { for (const v of S.memoNew?.values() || []) URL.revokeObjectURL(v.url); S.memoNew = null; }
+/** 메모 창: 닫기·수정 줄은 늘 창 맨 아래, 넓은 화면에서도 아래 막대 '메모' 자리에서 열고 닫게(2026-12-17). */
+const MEMO_SH = {cls: 'mm', col: true};
 function memoOpen(mode, msg) {
   const c = S.card, q = qOf(c.key), n = st.notes[c.key] || {};
   memoDrop(); S.memoMode = mode;
-  if (mode === 'view') openSheet('memo', memoViewHtml(c, q, n, msg));
+  if (mode === 'view') openSheet('memo', memoViewHtml(c, q, n, msg), MEMO_SH);
   else {
     const s = C.noteSub(n, c.si);
     S.memoSide = s.side;
     S.memoPics = s.pics.map(p => ({id: p.id, w: p.w, h: p.h}));
     S.memoNew = new Map();
     const items = c.revealed ? memoItemsOf(c, q) : [];
-    openSheet('memo', memoEditHtml(c, q, n, items));
+    openSheet('memo', memoEditHtml(c, q, n, items), MEMO_SH);
     S.memoItems = items.map(it => C.imKey(it));
     S.memoOrig = memoVal();
   }
