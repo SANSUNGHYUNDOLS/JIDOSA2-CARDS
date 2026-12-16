@@ -91,9 +91,10 @@
     if ((e.buttons & 33) !== 0 || ((e.buttons & 2) !== 0 && e.pressure > 0) || e.pointerType === 'touch') begin(e);
     show();
   }
-  function begin(e) {
-    live.set(e.pointerId, {p: at(e), red: false}); st.strokes++;
-    const [x, y] = at(e); g.fillStyle = color(e); g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill();
+  function begin(e, side) { // side: down 없이 눌린 채 들어옴 = 옆 단추(갤럭시 탭 크롬은 buttons 1·압력 0으로만 옴)
+    const s = {p: at(e), red: !!side, side: !!side}; live.set(e.pointerId, s); st.strokes++;
+    if (side) { st.side = true; st.red++; }
+    const [x, y] = at(e); g.fillStyle = side ? '#d0342c' : color(e); g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill();
   }
   function move(e) {
     seen(e);
@@ -102,11 +103,11 @@
     else { l.n++; lines[l.i] = lines[l.i].replace(/ \(움직임( ×\d+)?\)$/, ' (움직임 ×' + l.n + ')'); }
     const touching = (e.buttons & 33) !== 0 || ((e.buttons & 2) !== 0 && e.pressure > 0);
     let s = live.get(e.pointerId);
-    if (!s && touching && e.pointerType === 'pen') { log(e, '← 단추 때문에 down 대신 move로 닿음'); begin(e); s = live.get(e.pointerId); }
+    if (!s && touching && e.pointerType === 'pen') { log(e, '← 단추 때문에 down 대신 move로 닿음'); begin(e, true); s = live.get(e.pointerId); }
     if (s && e.pointerType === 'pen' && !touching) { live.delete(e.pointerId); log(e, '← 단추 때문에 up 대신 move로 뗌'); show(); return; }
     if (s) {
       e.preventDefault();
-      const [x, y] = at(e); g.strokeStyle = color(e); g.lineWidth = e.pointerType === 'touch' ? 6 : 1.5 + (e.pressure || .5) * 3;
+      const [x, y] = at(e); g.strokeStyle = s.side ? '#d0342c' : color(e); g.lineWidth = e.pointerType === 'touch' ? 6 : 1.5 + (e.pressure || .5) * 3;
       g.beginPath(); g.moveTo(s.p[0], s.p[1]); g.lineTo(x, y); g.stroke(); s.p = [x, y];
       if (!s.red && (sideOf(e) || eraseOf(e))) { s.red = true; st.red++; }
     }

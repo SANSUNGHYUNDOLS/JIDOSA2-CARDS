@@ -83,12 +83,13 @@ function down(e) {
   if (e.pointerType === 'pen') { lastPen = performance.now(); if (!touching(e)) return; } // 떠 있는 채 옆 단추만 누름
   start(e);
 }
-function start(e) {
+/** side: pointerdown 없이 눌린 채로 들어온 펜 = 옆 단추를 누른 것 → 지우개. */
+function start(e, side) {
   const pen = e.pointerType === 'pen';
   if (pen) { penOn = true; scr = null; }
   e.preventDefault(); stopFling();
   try { pad.cv.setPointerCapture(e.pointerId); } catch (err) { /* 이미 뗌 */ }
-  const ink = inkOf(pad.c, pad.si), erase = S.inkTool === 'erase' || sideBtn(e);
+  const ink = inkOf(pad.c, pad.si), erase = S.inkTool === 'erase' || !!side || sideBtn(e);
   cur = {id: e.pointerId, pen, rect: pad.cv.getBoundingClientRect(), erase, prev: ink.s.slice(), hit: false, s: erase ? null : {c: pad.c.revealed ? 'r' : 'k', p: []}};
   add(e);
 }
@@ -97,8 +98,10 @@ function move(e) {
   if (e.pointerType === 'touch') { touchMove(e); return; }
   if (e.pointerType === 'pen') {
     lastPen = performance.now(); // 펜이 떠 있어도(손바닥 거르기)
-    // 옆 단추를 누른 채 닿거나 떼면 pointerdown·pointerup 대신 pointermove만 온다(단추 겹침).
-    if (!cur && touching(e)) { start(e); return; }
+    // 옆 단추를 누른 채 닿거나 떼면 pointerdown·pointerup 대신 pointermove만 온다(단추 겹침). 그렇게 시작한 획은 지우개.
+    // 갤럭시 탭 크롬(2026-12-17 사용자 캡처): 옆 단추를 누르면 down 없이 buttons 1·압력 0으로만 와서 닿았는지 떠 있는지 모른다
+    // → 단추를 누른 채 지나가는 곳은 떠 있어도 지운다(선은 긋지 않음).
+    if (!cur && touching(e)) { start(e, true); return; }
     if (cur && cur.id === e.pointerId) {
       if (!touching(e)) { finish(); return; }
       if (!cur.erase && sideBtn(e)) { finish(); start(e); return; } // 쓰다가 옆 단추를 누르면 그때부터 지우개

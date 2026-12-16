@@ -828,6 +828,15 @@ await step('20. 손글씨: 위쪽 탭 셋(아래 쓰기 단추 없음), S펜·�
   await pen(line(150, 20, 150, 90), 3); const e5 = await strokes();
   assert(e5.length === 1 && await J(pA, () => document.querySelector('[data-act=inkPen]').classList.contains('on')), 'S펜 옆 단추 지우개 ' + JSON.stringify(e5));
   await tap(pA, '[data-act=inkUndo]');
+  // 갤럭시 탭 크롬식: 옆 단추를 누르면 pointerdown 없이 buttons 1·압력 0인 움직임만 온다 → 지우개, 빈 곳에선 아무것도 안 그림
+  const glide = async pts => {
+    const b = await padBox(); for (const [x, y] of pts) await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: b.x + x, y: b.y + y, button: 'none', buttons: 1, pointerType: 'pen', force: 0});
+    const l = pts[pts.length - 1]; await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: b.x + l[0], y: b.y + l[1], button: 'none', buttons: 0, pointerType: 'pen'}); await sleep(60);
+  };
+  await glide(line(150, 20, 150, 90)); const e6 = await strokes();
+  assert(e6.length === 1 && await J(pA, () => document.querySelector('[data-act=inkPen]').classList.contains('on')), '갤럭시 탭식 옆 단추 지우개 ' + JSON.stringify(e6));
+  await tap(pA, '[data-act=inkUndo]'); await glide(line(300, 110, 380, 110)); const e7 = await strokes();
+  assert(e7.length === 2, '옆 단추로 빈 곳을 지나가면 그림이 생김 ' + JSON.stringify(e7));
   // 정답을 열면 빨간 펜, 앞 글씨는 검정 그대로, 판은 정답 위에 남음
   await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
   const r0 = await J(pA, () => ({lab: document.querySelector('[data-act=inkPen]').textContent, order: !!(document.querySelector('.ink').compareDocumentPosition(document.querySelector('.ans')) & 4)}));
