@@ -1,7 +1,7 @@
 /* 카드 화면: 풀기, 항목 체크(선택), 다시 볼 시간 고르기, 다른 간격, 문항 일정(잠시 쉬기), 내 메모, 타이핑 답안 색 표시, AI 채점. */
 import * as C from './core.js';
 import {st, putDoc, putApp, delApp, allReady, putPic, delPic, picNewId} from './store.js';
-import {S, ACT, CHG, $, esc, roman, hl, openSheet, closeSheet, toast, showTabs, app, bar, sess, pref, typeName} from './ui.js';
+import {S, ACT, CHG, $, esc, chName, hl, openSheet, closeSheet, toast, showTabs, app, bar, sess, pref, typeName} from './ui.js';
 import {now} from './clock.js';
 import {buildPrompt, gradeAiAuto, aiErrText} from './ai.js';
 import {shrink, fillPics, openViewer, PICS_PER_NOTE} from './pic.js';
@@ -197,7 +197,7 @@ export function renderCard() {
   <div class="wrap wide2 card"><div class="cols"><main class="mainc">
     ${c.back != null ? `<p class="backn" role="status"><span>앞에서 푼 문항이에요. 시간을 다시 고르면 바꿔 기록해요.</span><button class="lnk" data-act="backKeep">그대로 두기</button></p>` : ''}
     <div class="meta">${metaChips(q, rec)}</div>
-    <p class="where">${roman(q.ch.n)} ${esc(q.ch.title)} · ${esc(q.no)}</p>
+    <p class="where">${chName(q.ch.n)} ${esc(q.ch.title)} · ${esc(q.no)}</p>
     <div class="solve"><div class="seg" role="group" aria-label="풀이 방식">${[['recall', '떠올리기'], ['type', '타이핑']].map(([k, t]) => `<button data-act="solve" data-v="${k}" class="${S.solve === k ? 'on' : ''}" aria-pressed="${S.solve === k}">${t}</button>`).join('')}</div></div>
     ${C.isCommon(q) ? `<div class="seg" role="group" aria-label="출제 출처">${['규칙형', '지침형'].map(x => `<button data-act="mode" data-mode="${x}" class="${c.mode === x ? 'on' : ''}" aria-pressed="${c.mode === x}">${x} 문제</button>`).join('')}</div>` : ''}
     <h1 class="stem">${esc(C.stemOf(q, c.mode))}</h1>

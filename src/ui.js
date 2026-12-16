@@ -2,10 +2,9 @@
 import {normSettings} from './core.js';
 import {st} from './store.js';
 
-export const ROM = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ'];
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-export const roman = n => 'Ⅹ'.repeat(Math.floor(n / 10)) + ROM[n % 10];
+export const chName = n => n + '장'; // 장 번호는 아라비아 숫자(2026-12-16, 전에는 로마숫자)
 export const pref = {
   get(k, d) { try { const v = localStorage.getItem('jd.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('jd.' + k, JSON.stringify(v)); } catch (e) {} }

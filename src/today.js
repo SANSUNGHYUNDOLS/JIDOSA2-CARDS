@@ -1,7 +1,7 @@
 /* 오늘 화면: 남은 날, 오늘 할 것, 반복 묶음, 밀린 복습 나누기, 백업 알림, 회독 현황, 약한 장. */
 import * as C from './core.js';
 import {st, putDocs, delApp, allReady} from './store.js';
-import {S, ACT, esc, roman, app, bar, showTabs, openSheet, closeSheet, ask, toast, qsReady, $, pref} from './ui.js';
+import {S, ACT, esc, chName, app, bar, showTabs, openSheet, closeSheet, ask, toast, qsReady, $, pref} from './ui.js';
 import {now} from './clock.js';
 import {startToday, startDrill} from './card.js';
 
@@ -77,14 +77,14 @@ function mapHtml() {
   return `<details class="qmap"${pref.get('mapOpen', true) ? ' open' : ''}><summary><span>문항 지도</span><small>3회독 ${tally[3]} · 2회독 ${tally[2]} · 1회독 ${tally[1]} · 아직 ${tally[0]}</small></summary>
   <p class="note">한 칸이 한 문항이에요. 진할수록 회독을 많이 했어요. 장 줄을 누르면 그 장만 골라 봐요.</p>
   <div class="pgl">${['아직', '1회독', '2회독', '3회독'].map((t, k) => `<span><i class="q${k}"></i>${t}</span>`).join('')}</div>
-  ${L.map(x => `<button class="pgm" data-act="pickCh" data-ch="${x.ch.n}" aria-label="${roman(x.ch.n)} ${esc(x.ch.title)}: ${x.c.length}문항 중 1회독 이상 ${x.c.filter(Boolean).length}"><i>${roman(x.ch.n)}</i><span class="pgc">${x.c.map(v => `<s class="q${v}"></s>`).join('')}</span></button>`).join('')}</details>`;
+  ${L.map(x => `<button class="pgm" data-act="pickCh" data-ch="${x.ch.n}" aria-label="${chName(x.ch.n)} ${esc(x.ch.title)}: ${x.c.length}문항 중 1회독 이상 ${x.c.filter(Boolean).length}"><i>${chName(x.ch.n)}</i><span class="pgc">${x.c.map(v => `<s class="q${v}"></s>`).join('')}</span></button>`).join('')}</details>`;
 }
 function weakHtml() {
   const by = {};
   for (const q of st.qs) { const b = by[q.ch.n] || (by[q.ch.n] = {ch: q.ch, n: 0, done: 0, sc: 0}); b.n++; const r = st.recs[q.key]; if (!C.isNewRec(r)) { b.done++; b.sc += {tmr: 0.5, later: 1}[C.bucketOf(C.dayFirstPick(r))] || 0; } }
   const L = Object.values(by).filter(b => b.done).map(b => Object.assign(b, {p: b.sc / b.n})).sort((a, b) => a.p - b.p).slice(0, 3);
   if (!L.length) return '';
-  return `<h2>약한 장</h2><p class="note">장 안 모든 문항을 마지막으로 공부한 날 처음 고른 시간으로 셌어요(그 뒤 1, 내일 0.5, 오늘 다시·안 푼 문항 0).</p><ul class="list weak">${L.map(b => `<li><div><b>${roman(b.ch.n)} ${esc(b.ch.title)}</b><div class="bar2"><span style="width:${Math.round(b.p * 100)}%"></span></div><small class="du">${Math.round(b.p * 100)}% · 푼 문항 ${b.done}/${b.n}</small></div><button class="sec sm" data-act="pickCh" data-ch="${b.ch.n}">골라 보기</button></li>`).join('')}</ul>`;
+  return `<h2>약한 장</h2><p class="note">장 안 모든 문항을 마지막으로 공부한 날 처음 고른 시간으로 셌어요(그 뒤 1, 내일 0.5, 오늘 다시·안 푼 문항 0).</p><ul class="list weak">${L.map(b => `<li><div><b>${chName(b.ch.n)} ${esc(b.ch.title)}</b><div class="bar2"><span style="width:${Math.round(b.p * 100)}%"></span></div><small class="du">${Math.round(b.p * 100)}% · 푼 문항 ${b.done}/${b.n}</small></div><button class="sec sm" data-act="pickCh" data-ch="${b.ch.n}">골라 보기</button></li>`).join('')}</ul>`;
 }
 
 ACT.start = () => { if (S.sess?.kind === 'today' && S.card) { location.hash = '#card'; return; } startToday(); };

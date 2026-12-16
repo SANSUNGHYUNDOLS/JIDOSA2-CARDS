@@ -1,7 +1,7 @@
 /* 골라 보기: 조건으로 문항을 골라 풀거나 오늘 반복 묶음을 만든다. */
 import * as C from './core.js';
 import {st, putApp} from './store.js';
-import {S, ACT, CHG, esc, roman, app, bar, showTabs, openSheet, closeSheet, toast, qsReady, typeName, kindName, $} from './ui.js';
+import {S, ACT, CHG, esc, chName, app, bar, showTabs, openSheet, closeSheet, toast, qsReady, typeName, kindName, $} from './ui.js';
 import {now} from './clock.js';
 import {startPick, startDrill, openOne} from './card.js';
 import {bankMsg} from './today.js';
@@ -50,7 +50,7 @@ export function renderPick() {
     <div class="chips" role="group" aria-label="묶음">${PRESETS.map(([k, t]) => `<button data-act="pp" data-v="${k}" class="${p.preset === k ? 'on' : ''}" aria-pressed="${p.preset === k}">${t}${cnt(k)}</button>`).join('')}</div>
     <input type="search" id="ptext" data-chg="ptext" placeholder="제목·번호·문제 글로 찾기" value="${esc(p.text)}" aria-label="찾기">
     <details class="box"${f.ch.length ? ' open' : ''}><summary><b>장 고르기</b> <span class="note" id="chn">${f.ch.length ? f.ch.length + '개 고름' : '전체'}</span></summary>
-      <div class="chs">${chs.map(c => `<label><input type="checkbox" class="ck2" data-chg="pch" data-n="${c.n}"${f.ch.includes(c.n) ? ' checked' : ''}>${roman(c.n)} ${esc(c.title)}</label>`).join('')}</div>
+      <div class="chs">${chs.map(c => `<label><input type="checkbox" class="ck2" data-chg="pch" data-n="${c.n}"${f.ch.includes(c.n) ? ' checked' : ''}>${chName(c.n)} ${esc(c.title)}</label>`).join('')}</div>
       <button class="lnk" data-act="pchClear">장 모두 풀기</button></details>
     ${chips('grade', F.grade)}${chips('core', F.core)}${chips('qtype', F.qtype)}${chips('kind', F.kind)}
     <div class="chips"><button data-act="pt" data-k="star" class="${f.star ? 'on' : ''}">★ 기술사</button><button data-act="pt" data-k="latest" class="${f.latest ? 'on' : ''}">최신 시행</button></div>
