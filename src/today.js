@@ -19,7 +19,7 @@ export function renderToday() {
   S.view = 'today'; showTabs('today'); bar().hidden = true;
   const ex = S.set.examDate, n = now(), td = C.dayOf(n, S.set.dayStart), left = C.daysLeft(td, ex);
   const dd = left > 0 ? 'D-' + left : left === 0 ? 'D-day' : '시험 끝';
-  const solve = `<div class="seg" role="group" aria-label="풀이 방식">${[['recall', '떠올리기'], ['type', '타이핑']].map(([k, t]) => `<button data-act="solve" data-v="${k}" class="${S.solve === k ? 'on' : ''}" aria-pressed="${S.solve === k}">${t}</button>`).join('')}</div>`;
+  const solve = `<div class="seg s3" role="group" aria-label="풀이 방식">${[['recall', '떠올리기'], ['hand', '손글씨'], ['type', '타이핑']].map(([k, t]) => `<button data-act="solve" data-v="${k}" class="${S.solve === k ? 'on' : ''}" aria-pressed="${S.solve === k}">${t}</button>`).join('')}</div>`;
   const head = (inner) => `<section class="hero band"><div class="wrap"><div class="row" style="justify-content:space-between"><p class="sub">산업안전지도사 2차 · 건설안전</p><button class="ghost" data-act="go" data-to="settings" aria-label="설정">⚙ 설정</button></div>
     <div class="dd"><b>${dd}</b><small>${fmtExam(ex)} 시험까지${ex === '2027-06-05' ? '(잠정)' : ''}</small></div>${inner}</div></section>`;
   if (!qsReady()) { app().innerHTML = head('') + `<main class="wrap">${bankMsg()}</main>`; return; }
@@ -30,8 +30,9 @@ export function renderToday() {
   else if (t.nextAt) btn = `<button class="go" disabled>다음 문항까지 ${Math.max(1, Math.ceil((t.nextAt - n) / 60000))}분</button>`;
   else btn = '<button class="go" disabled>오늘 할 문항 없음</button>';
   const wait = laterN ? `<p class="wait">오늘 다시 볼 문항 ${laterN}개 · 다음 ${C.hm(t.nextAt)}</p>` : '';
-  const inner = `<div class="today"><div><b>${todo}</b><span>오늘 공부</span></div><div><b>${t.news.length}</b><span>새 문항</span></div><div><b>${rev}</b><span>복습</span></div></div>${btn}${wait}${solve}`;
-  app().innerHTML = head(inner) + `<main class="wrap">${drillBox(t, n)}${noticeBox(t, td, n)}${roundsHtml(n)}${mapHtml()}${weakHtml()}<p class="note" style="margin:24px 0 30px">기록은 본인 Firebase의 내 전용 공간에 저장돼요. 인터넷이 끊겨도 기기에 먼저 저장했다가 연결되면 올려요.</p></main>`;
+  const P = C.progressOf(st.qs, st.recs, S.set, n); // 오늘 푼 문항·회독 현황(2026-12-17 사용자 결정)
+  const inner = `<div class="today t4"><div class="done"><b>${P.today}</b><span>오늘 푼</span></div><div><b>${todo}</b><span>남은 공부</span></div><div><b>${t.news.length}</b><span>새 문항</span></div><div><b>${rev}</b><span>복습</span></div></div>${btn}${wait}${solve}`;
+  app().innerHTML = head(inner) + `<main class="wrap">${drillBox(t, n)}${noticeBox(t, td, n)}${roundsHtml(P)}${mapHtml()}${weakHtml()}<p class="note" style="margin:24px 0 30px">기록은 본인 Firebase의 내 전용 공간에 저장돼요. 인터넷이 끊겨도 기기에 먼저 저장했다가 연결되면 올려요.</p></main>`;
   $('.qmap')?.addEventListener('toggle', ev => pref.set('mapOpen', ev.target.open));
 }
 
@@ -51,32 +52,34 @@ function noticeBox(t, td, n) {
   if (studied && (!lb || n - lb > 7 * 86400000)) out.push(`<p class="note">${lb ? '마지막 백업이 ' + Math.floor((n - lb) / 86400000) + '일 전이에요.' : '아직 백업한 적이 없어요.'} <button class="lnk" data-act="go" data-to="settings">설정에서 백업하기</button></p>`);
   return out.join('');
 }
-/** 1·2·3회독 현황: 회독마다 막대 하나(길이 = 그 회독을 한 문항, 색 = 그날 처음 고른 시간)와 속도·3회독 끝 예상. */
-function roundsHtml(n) {
-  const P = C.progressOf(st.qs, st.recs, S.set, n), T = P.total || 1, K = ['later', 'tmr', 'now'];
-  const LB = {later: '2일 이상', tmr: '1일', now: '하루 안'};
+/** 회독 현황(1~10회독): 회독마다 얇은 막대 한 줄(길이 = 그 회독을 한 문항, 색 = 그날 처음 고른 시간)과 속도·10회독 끝 예상. */
+function roundsHtml(P) {
+  const T = P.total || 1, K = ['later', 'tmr', 'now', 'etc'], R = C.ROUNDS;
+  const LB = {later: '2일 이상', tmr: '1일', now: '하루 안', etc: '반복 묶음만'};
   const w = x => (x / T * 100).toFixed(2) + '%', md = d => +d.slice(5, 7) + '월 ' + +d.slice(8) + '일';
-  const bars = P.rows.map((r, i) => `<div class="pgr"><div class="pgh"><b>${i + 1}회독</b><span><b class="pgpc">${Math.floor(r.n / T * 100)}%</b>${r.n}/${P.total}</span></div><div class="pgb" role="img" aria-label="${i + 1}회독 ${r.n}/${P.total}문항: ${K.map(k => LB[k] + ' ' + r[k]).join(', ')}">${K.map(k => r[k] ? `<span class="s-${k}" style="width:${w(r[k])}"></span>` : '').join('')}</div></div>`).join('');
+  const bars = P.rows.map((r, i) => `<b class="pgk">${i + 1}회독</b><div class="pgb" role="img" aria-label="${i + 1}회독 ${r.n}/${P.total}문항: ${K.filter(k => k !== 'etc' || r.etc).map(k => LB[k] + ' ' + r[k]).join(', ')}">${K.map(k => r[k] ? `<span class="s-${k}" style="width:${w(r[k])}"></span>` : '').join('')}</div><span class="pgn"><b>${Math.floor(r.n / T * 100)}%</b> ${r.n}/${P.total}</span>`).join('');
   const rate = P.rate >= 10 ? Math.round(P.rate) : Math.round(P.rate * 10) / 10;
   let pace;
-  if (!P.left) pace = '<b>3회독을 모두 끝냈어요.</b>';
+  if (!P.left) pace = `<b>${R}회독을 모두 끝냈어요.</b>`;
   else if (P.examLeft <= 0) pace = `남은 회독 ${P.left}칸`;
   else {
     const now = P.rate > 0 ? `지금 속도: 하루 평균 <b>${rate}문항</b>(최근 7일, 공부한 날 ${P.days}일)` : '지금 속도: 최근 7일 동안 채운 회독이 없어요';
-    const fin = P.finish && P.finish < S.set.examDate ? `3회독 끝 예상: <b>${md(P.finish)}</b>(시험 ${C.diffDays(P.finish, S.set.examDate)}일 전)`
-      : `시험 전날까지 3회독을 끝내려면 <b>하루 ${P.need}문항</b>${P.rate > 0 ? '(지금 속도로는 시험 뒤에 끝나요)' : ''}`;
+    const fin = P.finish && P.finish < S.set.examDate ? `${R}회독 끝 예상: <b>${md(P.finish)}</b>(시험 ${C.diffDays(P.finish, S.set.examDate)}일 전)`
+      : `시험 전날까지 ${R}회독을 끝내려면 <b>하루 ${P.need}문항</b>${P.rate > 0 ? '(지금 속도로는 시험 뒤에 끝나요)' : ''}`;
     pace = now + '<br>' + fin;
   }
-  return `<h2>1·2·3회독 현황</h2>${bars}<div class="pgl">${K.map(k => `<span><i class="s-${k}"></i>${LB[k]}</span>`).join('')}<span><i class="s-none"></i>아직</span></div><p class="note">색은 그 회독 날 처음 고른 시간이에요(2일 이상 = 잘 기억, 하루 안 = 다시 봐야 함).</p><div class="pace">${pace}</div>`;
+  const etc = P.rows.some(r => r.etc);
+  return `<h2>회독 현황</h2><p class="note">회독은 문항을 공부한 날로 세요. 같은 날 여러 번 봐도 한 번이에요.</p><div class="pgs">${bars}</div><div class="pgl">${K.filter(k => k !== 'etc' || etc).map(k => `<span><i class="s-${k}"></i>${LB[k]}</span>`).join('')}<span><i class="s-none"></i>아직</span></div><p class="note">색은 그 회독 날 처음 고른 시간이에요(2일 이상 = 잘 기억, 하루 안 = 다시 봐야 함).</p><div class="pace">${pace}</div>`;
 }
-/** 문항 지도: 한 칸 = 한 문항, 진할수록 회독을 많이 함. 장 줄을 누르면 그 장을 골라 보기로. 접힘 상태는 기기마다 기억. */
+/** 문항 지도: 한 칸 = 한 문항, 진할수록 회독을 많이 함(10회독까지). 장 줄을 누르면 그 장을 골라 보기로. 접힘 상태는 기기마다 기억. */
 function mapHtml() {
-  const L = []; let cur = null;
-  for (const q of st.qs) { if (!cur || cur.ch.n !== q.ch.n) L.push(cur = {ch: q.ch, c: []}); cur.c.push(Math.min(3, C.r3Of(st.recs[q.key]).length)); }
-  const tally = [0, 1, 2, 3].map(k => L.reduce((a, x) => a + x.c.filter(v => v === k).length, 0));
-  return `<details class="qmap"${pref.get('mapOpen', true) ? ' open' : ''}><summary><span>문항 지도</span><small>3회독 ${tally[3]} · 2회독 ${tally[2]} · 1회독 ${tally[1]} · 아직 ${tally[0]}</small></summary>
+  const L = [], R = C.ROUNDS; let cur = null;
+  for (const q of st.qs) { if (!cur || cur.ch.n !== q.ch.n) L.push(cur = {ch: q.ch, c: []}); cur.c.push(Math.min(R, C.daysOf(st.recs[q.key]).nd)); }
+  const all = L.flatMap(x => x.c), cnt = (a, b) => all.filter(v => v >= a && v <= b).length;
+  const sum = `아직 ${cnt(0, 0)} · 1~3회독 ${cnt(1, 3)} · 4~6회독 ${cnt(4, 6)} · 7~9회독 ${cnt(7, 9)} · ${R}회독 ${cnt(R, R)}`;
+  return `<details class="qmap"${pref.get('mapOpen', true) ? ' open' : ''}><summary><span>문항 지도</span><small>${sum}</small></summary>
   <p class="note">한 칸이 한 문항이에요. 진할수록 회독을 많이 했어요. 장 줄을 누르면 그 장만 골라 봐요.</p>
-  <div class="pgl">${['아직', '1회독', '2회독', '3회독'].map((t, k) => `<span><i class="q${k}"></i>${t}</span>`).join('')}</div>
+  <div class="pgl">${[0, 1, 3, 5, 7, R].map(k => `<span><i class="q${k}"></i>${k ? k + '회독' : '아직'}</span>`).join('')}</div>
   ${L.map(x => `<button class="pgm" data-act="pickCh" data-ch="${x.ch.n}" aria-label="${chName(x.ch.n)} ${esc(x.ch.title)}: ${x.c.length}문항 중 1회독 이상 ${x.c.filter(Boolean).length}"><i>${chName(x.ch.n)}</i><span class="pgc">${x.c.map(v => `<s class="q${v}"></s>`).join('')}</span></button>`).join('')}</details>`;
 }
 function weakHtml() {

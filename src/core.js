@@ -214,15 +214,14 @@ export function applyPick(rec0, pick, ctx) {
   r.due = dayOf(r.dueAt, ds); r.p = p; r.reps = (rec0?.reps || 0) + 1;
   const h = histEntry(today, ctx); h.p = p;
   r.hist = [...(rec0?.hist || []), h].slice(-40);
-  const r3 = r3Of(rec0).slice();
-  if (r3.length < 3 && !r3.some(x => x.d === today)) r3.push({d: today, p});
-  r.r3 = r3;
+  markDay(r, rec0, today, p);
   return r;
 }
 /** 오늘 반복 묶음의 마지막이 아닌 회차: 공부한 기록만 남기고 일정(due·dueAt·reps)은 그대로 둔다. */
 export function applyRound(rec0, ctx) {
-  const r = baseRec(rec0, ctx);
-  r.hist = [...(rec0?.hist || []), histEntry(dayOf(ctx.now, ctx.set.dayStart), ctx)].slice(-40);
+  const r = baseRec(rec0, ctx), today = dayOf(ctx.now, ctx.set.dayStart);
+  r.hist = [...(rec0?.hist || []), histEntry(today, ctx)].slice(-40);
+  markDay(r, rec0, today, null);
   return r;
 }
 /**
@@ -234,13 +233,44 @@ export function resumeOrder(keys, recs, today) {
   const rest = keys.filter(k => !seen(k)), done = keys.filter(seen).sort((x, y) => (recs[x]?.at || 0) - (recs[y]?.at || 0));
   return {keys: [...rest, ...done], moved: done.length};
 }
-/** 1·2·3회독 칸: 서로 다른 날짜에 처음 고른 시간 3개({d, p}, 옛 기록은 {d, v}). */
-export function r3Of(rec) {
-  if (Array.isArray(rec?.r3)) return rec.r3;
-  const out = [];
-  for (const h of rec?.hist || []) if (out.length < 3 && pOf(h) != null && !out.some(x => x.d === h.d)) out.push({d: h.d, p: pOf(h)});
-  return out;
+/* ---------- 회독(사용자 결정 2026-12-17: 공부한 날로 하루 한 번만 세고, 현황은 10회독까지) ---------- */
+export const ROUNDS = 10;
+/**
+ * 공부한 날: rd = 처음 ROUNDS일의 {d, p}(p = 그날 처음 고른 시간, 반복 묶음 회차만 한 날은 null),
+ * nd = 공부한 날 수(= 회독 수), ld = 마지막으로 공부한 날(하루 시작 기준). 시간을 고르거나 반복 묶음 회차를 하면 그날 공부한 것.
+ * 옛 기록(rd 없음)은 r3(처음 3일)과 hist(최근 40번)의 날짜를 합쳐 센다. 새 기록이라도 옛 판 기기가 쓴 날은 hist에서 ld 뒤 날짜로 채운다.
+ */
+export function daysOf(rec) {
+  const H = rec?.hist || [];
+  const firstP = d => { for (const h of H) if (h.d === d && pOf(h) != null) return pOf(h); return null; };
+  if (Array.isArray(rec?.rd)) {
+    const rd = rec.rd.map(x => ({d: x.d, p: x.p ?? null}));
+    let nd = Math.max(rec.nd || 0, rd.length), ld = rec.ld || rd.at(-1)?.d || '';
+    for (const d of [...new Set(H.map(h => h.d))].filter(d => d && d > ld).sort()) { nd++; if (rd.length < ROUNDS) rd.push({d, p: firstP(d)}); ld = d; }
+    return {rd, nd, ld};
+  }
+  const m = new Map();
+  for (const x of Array.isArray(rec?.r3) ? rec.r3 : []) if (x?.d && !m.has(x.d)) m.set(x.d, pOf(x));
+  for (const h of H) {
+    if (!h?.d) continue;
+    const p = pOf(h);
+    if (!m.has(h.d)) m.set(h.d, p); else if (m.get(h.d) == null && p != null) m.set(h.d, p);
+  }
+  const ds = [...m.keys()].sort();
+  return {rd: ds.slice(0, ROUNDS).map(d => ({d, p: m.get(d)})), nd: ds.length, ld: ds.at(-1) || ''};
 }
+/** 기록에 그날 공부를 더한다: 새 날이면 회독 수 +1(같은 날은 몇 번을 봐도 한 번), 그날 첫 시간은 처음 고른 것. 옛 r3 칸은 rd로 바뀌어 지운다. */
+function markDay(r, rec0, today, p) {
+  const D = daysOf(rec0), rd = D.rd;
+  let {nd, ld} = D;
+  if (!ld || today > ld) { nd++; ld = today; if (rd.length < ROUNDS) rd.push({d: today, p}); }
+  else { const e = rd.find(x => x.d === today); if (e && e.p == null && p != null) e.p = p; }
+  r.rd = rd; r.nd = nd; r.ld = ld; delete r.r3;
+}
+/** 지금 보는 문항이 몇 회독째인지: 오늘 이미 공부했으면 공부한 날 수, 아니면 하나 더(새 문항은 1). */
+export function roundNow(rec, today) { const D = daysOf(rec); return D.ld === today ? D.nd : D.nd + 1; }
+/** 오늘 공부한 문항인가(시간을 골랐거나 반복 묶음 회차를 함). */
+export const studiedOn = (rec, day) => (rec?.hist || []).some(h => h.d === day);
 /** 마지막으로 공부한 날에 처음 고른 시간(분). 헷갈렸던 문항·약한 장에 쓴다. */
 export function dayFirstPick(rec) {
   const H = (rec?.hist || []).filter(h => pOf(h) != null);
@@ -249,29 +279,30 @@ export function dayFirstPick(rec) {
   return pOf(H.find(h => h.d === d));
 }
 /**
- * 회독 진도(오늘 화면): 회독마다(문항을 공부한 1·2·3번째 날) 그날 처음 고른 시간 묶음별 문항 수,
- * 최근 7일(오늘 포함) 동안 채운 회독 칸으로 잰 속도, 3회독 끝 예상일, 시험 전날까지 끝내는 데 필요한 하루 문항 수.
+ * 회독 진도(오늘 화면): 회독마다(문항을 공부한 1~10번째 날) 그날 처음 고른 시간 묶음별 문항 수(etc = 반복 묶음 회차만 한 날),
+ * 최근 7일(오늘 포함) 동안 채운 회독 칸으로 잰 속도, 10회독 끝 예상일, 시험 전날까지 끝내는 데 필요한 하루 문항 수, 오늘 공부한 문항 수.
  */
 export function progressOf(qs, recs, set, nowMs) {
   const td = dayOf(nowMs, set.dayStart), from = addDays(td, -6), total = qs.length;
-  const rows = [0, 1, 2].map(() => ({n: 0, now: 0, tmr: 0, later: 0})), days = new Set();
-  let filled = 0, week = 0;
+  const rows = Array.from({length: ROUNDS}, () => ({n: 0, now: 0, tmr: 0, later: 0, etc: 0})), days = new Set();
+  let filled = 0, week = 0, today = 0;
   for (const q of qs) {
-    const rec = recs[q.key];
-    r3Of(rec).slice(0, 3).forEach((x, i) => { const b = bucketOf(pOf(x)); rows[i].n++; if (b) rows[i][b]++; filled++; if (x.d >= from && x.d <= td) week++; });
+    const rec = recs[q.key], D = daysOf(rec);
+    D.rd.forEach((x, i) => { const b = bucketOf(pOf(x)); rows[i].n++; rows[i][b || 'etc']++; filled++; if (x.d >= from && x.d <= td) week++; });
     for (const h of rec?.hist || []) if (h.d >= from && h.d <= td) days.add(h.d);
+    if (D.ld === td) today++;
   }
-  const left = total * 3 - filled, rate = week / 7, examLeft = diffDays(td, set.examDate);
+  const left = total * ROUNDS - filled, rate = week / 7, examLeft = diffDays(td, set.examDate);
   const need = left && examLeft > 0 ? Math.ceil(left / examLeft) : 0; // 오늘부터 시험 전날까지
   const finish = left && rate > 0 ? addDays(td, Math.ceil(left / rate)) : '';
-  return {total, rows, filled, left, week, rate, days: days.size, need, finish, examLeft};
+  return {total, rows, filled, left, week, rate, days: days.size, need, finish, examLeft, today};
 }
 export const hm = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 
 /* ---------- 오늘 할 것 ---------- */
 /** 오늘 반복 묶음이 오늘 것이면 돌려준다(날이 바뀐 묶음은 없는 것으로 본다). */
 export const drillOf = (drill, today) => (drill && drill.day === today && Array.isArray(drill.keys) && drill.round <= drill.rounds) ? drill : null;
-const firstDay = r => r3Of(r)[0]?.d || r?.hist?.[0]?.d || '';
+const firstDay = r => daysOf(r).rd[0]?.d || '';
 
 /**
  * 오늘 공부 목록. qs: flatten 결과, recs: {키: 기록}.

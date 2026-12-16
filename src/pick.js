@@ -65,7 +65,7 @@ function updateList() {
   const L = filtered(), n = L.filter(q => !S.pick.off[q.key]).length;
   const el = $('#plist'); if (!el) return;
   el.innerHTML = L.map(q => {
-    const r = st.recs[q.key], r3 = C.r3Of(r), on = !S.pick.off[q.key];
+    const r = st.recs[q.key], r3 = C.daysOf(r).rd, on = !S.pick.off[q.key];
     const cells = [0, 1, 2].map(i => { const x = C.pOf(r3[i]); return x != null ? `<i class="v b-${C.bucketOf(x)}">${esc(C.pickLabel(x))}</i>` : '<i class="v">–</i>'; }).join('');
     const due = C.isNewRec(r) ? '새 문항' : r.pause ? '쉬는 중' : (r.due || '').slice(5).replace('-', '.') + ' 복습';
     return `<li><input type="checkbox" class="ck2" data-chg="pon" data-key="${esc(q.key)}"${on ? ' checked' : ''} aria-label="고르기"><span class="ty">${typeName(q)}</span><button class="tt" data-act="pone" data-key="${esc(q.key)}"><b>${esc(q.topic)}</b><small>${esc(q.no)} · ${esc(due)}</small></button><div class="rd" aria-label="1·2·3회독">${cells}</div></li>`;

@@ -24,12 +24,12 @@ test('고른 시간: 분·시간은 지금부터, 날은 하루 시작 시각부
   const s = set0(), now = T('2026-12-13T09:00');
   let r = pick(null, {min: 10}, now, s);
   assert.deepEqual([r.step, r.iv, r.dueAt, r.due, r.p, r.reps], [0, 0, now + 10 * 6e4, '2026-12-13', 10, 1]);
-  assert.equal(r.v, undefined); assert.deepEqual(r.r3, [{d: '2026-12-13', p: 10}]); assert.equal(r.hist[0].p, 10);
-  r = pick(r, {min: 30}, now + 600e3, s); assert.equal(r.dueAt, now + 600e3 + 30 * 6e4); assert.equal(r.r3.length, 1); // 같은 날은 첫 시간만
+  assert.equal(r.v, undefined); assert.deepEqual([r.rd, r.nd, r.ld, r.r3], [[{d: '2026-12-13', p: 10}], 1, '2026-12-13', undefined]); assert.equal(r.hist[0].p, 10);
+  r = pick(r, {min: 30}, now + 600e3, s); assert.equal(r.dueAt, now + 600e3 + 30 * 6e4); assert.deepEqual([r.rd.length, r.nd, r.rd[0].p], [1, 1, 10]); // 같은 날은 한 번만, 첫 시간만
   r = pick(r, {day: 3}, now + 1200e3, s);
   assert.deepEqual([r.step, r.iv, r.due, r.dueAt, r.p, r.reps], [-1, 3, '2026-12-16', T('2026-12-16T04:00'), 4320, 3]);
   r = pick(r, {day: 1}, T('2026-12-16T23:30'), s); assert.deepEqual([r.due, r.dueAt], ['2026-12-17', T('2026-12-17T04:00')]); // 밤에 1일 → 다음 날 아침
-  assert.deepEqual(r.r3.map(x => x.p), [10, 1440]);
+  assert.deepEqual([r.rd.map(x => x.p), r.nd, r.ld], [[10, 1440], 2, '2026-12-16']);
   r = pick(r, {min: 48 * 60}, now, s); assert.deepEqual([r.step, r.iv, r.p], [-1, 2, 2880]);        // 1일 넘는 분은 날로
   r = pick(r, {date: '2027-07-01'}, now, s); assert.equal(r.due, '2027-06-04');                      // 시험일 전날까지
   r = pick(r, {date: '2026-12-13'}, now, s); assert.equal(r.due, '2026-12-14');                      // 날은 적어도 내일
@@ -54,11 +54,12 @@ test('오늘 반복 묶음: 마지막이 아닌 회차는 일정 그대로, 마�
   const s = set0(), now = T('2026-12-13T09:00');
   const day = {reps: 4, step: -1, iv: 4, due: '2026-12-13', dueAt: T('2026-12-13T04:00'), r3: [{d: '2026-12-01', p: 4320}]};
   let d = C.applyRound(day, {q: qA, now, set: s, ck: null, drill: 1});
-  assert.deepEqual([d.reps, d.step, d.iv, d.due, d.dueAt, d.r3.length], [4, -1, 4, '2026-12-13', T('2026-12-13T04:00'), 1]);
+  assert.deepEqual([d.reps, d.step, d.iv, d.due, d.dueAt, d.nd, d.rd.at(-1)], [4, -1, 4, '2026-12-13', T('2026-12-13T04:00'), 2, {d: '2026-12-13', p: null}]);
   assert.equal(d.hist.at(-1).drill, 1); assert.equal(d.hist.at(-1).p, undefined);
   d = pick(d, {day: 3}, now + 3600e3, s, {drill: 2}); assert.deepEqual([d.reps, d.iv, d.due, d.hist.at(-1).drill], [5, 3, '2026-12-16', 2]);
+  assert.deepEqual([d.nd, d.rd.at(-1).p], [2, 4320]); // 같은 날 마지막 회차에서 고른 시간이 그날 첫 시간
   const n = C.applyRound(null, {q: qA, now, set: s, ck: null, drill: 1});
-  assert.ok(C.isNewRec(n)); assert.deepEqual(C.r3Of(n), []);
+  assert.ok(C.isNewRec(n)); assert.deepEqual(C.daysOf(n), {rd: [{d: '2026-12-13', p: null}], nd: 1, ld: '2026-12-13'}); assert.equal(C.roundNow(n, '2026-12-13'), 1);
 });
 
 test('세 묶음·시간 글·헷갈렸던 문항(마지막 공부한 날 처음 고른 시간)', () => {
@@ -220,7 +221,7 @@ test('두문자 물음마다(물음 표시)·공통 문항 형·힌트 고치기
   assert.notEqual(C.hintKey(q4, 0, '규칙형'), C.hintKey(q4, 0, '지침형'));
 });
 
-test('회독 진도: 회독마다 수·묶음, 최근 7일 속도, 3회독 끝 예상, 필요한 하루 문항 수', () => {
+test('회독 진도: 회독마다(1~10) 수·묶음, 최근 7일 속도, 10회독 끝 예상, 필요한 하루 문항 수, 오늘 푼 문항', () => {
   const set = set0({examDate: '2027-01-30'}), now = T('2026-12-13T10:00');
   const qs = [{key: 'a'}, {key: 'b'}, {key: 'c'}, {key: 'd'}];
   const recs = {
@@ -228,18 +229,46 @@ test('회독 진도: 회독마다 수·묶음, 최근 7일 속도, 3회독 끝 �
     b: {r3: [{d: '2026-12-10', p: 60}, {d: '2026-12-13', p: 2880}], hist: [{d: '2026-12-10', p: 60}, {d: '2026-12-13', p: 2880}]},
     c: {r3: [{d: '2026-12-13', p: 10}], hist: [{d: '2026-12-13', p: 10}, {d: '2026-12-13', p: 30}]},
   };
-  const P = C.progressOf(qs, recs, set, now);
-  assert.deepEqual(P.rows, [{n: 3, now: 3, tmr: 0, later: 0}, {n: 2, now: 0, tmr: 1, later: 1}, {n: 1, now: 0, tmr: 0, later: 1}]);
-  assert.equal(P.left, 6); // 4문항 × 3 − 채운 6칸
+  const P = C.progressOf(qs, recs, set, now), z = {n: 0, now: 0, tmr: 0, later: 0, etc: 0};
+  assert.equal(P.rows.length, C.ROUNDS);
+  assert.deepEqual(P.rows.slice(0, 4), [{n: 3, now: 3, tmr: 0, later: 0, etc: 0}, {n: 2, now: 0, tmr: 1, later: 1, etc: 0}, {n: 1, now: 0, tmr: 0, later: 1, etc: 0}, z]);
+  assert.equal(P.left, 34); // 4문항 × 10 − 채운 6칸
   assert.equal(P.week, 5); // 12-07~12-13에 채운 칸(12-01은 밖)
   assert.equal(P.days, 3); // 공부한 날 12-10·12-12·12-13
+  assert.equal(P.today, 2); // 오늘(12-13) 공부한 문항 b·c
   assert.equal(P.examLeft, 48);
-  assert.equal(P.need, 1); // 6칸 ÷ 48일
-  assert.equal(P.finish, '2026-12-22'); // 6 ÷ (5/7) = 8.4 → 9일 뒤
-  const done = C.progressOf([{key: 'a'}], {a: recs.a}, set, now);
-  assert.equal(done.left, 0); assert.equal(done.finish, ''); assert.equal(done.need, 0);
+  assert.equal(P.need, 1); // 34칸 ÷ 48일 → 올림 1
+  assert.equal(P.finish, '2027-01-30'); // 34 ÷ (5/7) = 47.6 → 48일 뒤
+  const full = {rd: Array.from({length: 10}, (_, i) => ({d: C.addDays('2026-12-01', i), p: 4320})), nd: 12, ld: '2026-12-12', hist: []};
+  const done = C.progressOf([{key: 'a'}], {a: full}, set, now);
+  assert.equal(done.left, 0); assert.equal(done.finish, ''); assert.equal(done.need, 0); assert.equal(done.rows[9].n, 1);
   const idle = C.progressOf(qs, {a: {r3: [{d: '2026-11-01', p: 10}], hist: [{d: '2026-11-01', p: 10}]}}, set, now);
-  assert.equal(idle.rate, 0); assert.equal(idle.finish, ''); assert.equal(idle.need, Math.ceil(11 / 48));
+  assert.equal(idle.rate, 0); assert.equal(idle.finish, ''); assert.equal(idle.need, Math.ceil(39 / 48)); assert.equal(idle.today, 0);
+  const drillOnly = C.progressOf([{key: 'e'}], {e: {hist: [{d: '2026-12-13', drill: 1}]}}, set, now);
+  assert.deepEqual([drillOnly.rows[0], drillOnly.today], [{n: 1, now: 0, tmr: 0, later: 0, etc: 1}, 1]); // 반복 묶음 회차만 한 날도 공부한 날
+});
+
+test('회독 수: 공부한 날로 하루 한 번만, 옛 기록은 r3·hist를 합쳐 이어 셈, 10회독 넘어도 셈', () => {
+  const s = set0(), day = i => T(C.addDays('2026-12-13', i) + 'T09:00');
+  // 옛 기록: r3(처음 3일, ○△× 시절 v 포함) + hist(최근만). 같은 날은 하나, 반복 묶음 회차만 한 날도 셈
+  const old = {reps: 5, r3: [{d: '2026-12-01', v: 'x'}, {d: '2026-12-03', p: 1440}], hist: [{d: '2026-12-03', p: 1440}, {d: '2026-12-05', drill: 1}, {d: '2026-12-05', p: 60}, {d: '2026-12-07', p: 10}, {d: '2026-12-07', p: 4320}]};
+  assert.deepEqual(C.daysOf(old), {rd: [{d: '2026-12-01', p: 10}, {d: '2026-12-03', p: 1440}, {d: '2026-12-05', p: 60}, {d: '2026-12-07', p: 10}], nd: 4, ld: '2026-12-07'});
+  assert.equal(C.roundNow(old, '2026-12-07'), 4); assert.equal(C.roundNow(old, '2026-12-08'), 5); assert.equal(C.roundNow(null, '2026-12-08'), 1);
+  let r = pick(old, {min: 10}, T('2026-12-08T09:00'), s);
+  assert.deepEqual([r.nd, r.ld, r.rd.length, r.rd.at(-1), r.r3], [5, '2026-12-08', 5, {d: '2026-12-08', p: 10}, undefined]);
+  r = pick(r, {min: 60}, T('2026-12-08T12:00'), s); assert.deepEqual([r.nd, r.rd.length], [5, 5]); // 같은 날 다시 → 그대로
+  r = pick(r, {day: 1}, T('2026-12-09T03:30'), s); assert.equal(r.nd, 5); // 새벽 4시 전은 전날
+  // 날마다 한 번씩 12일 → rd는 10칸에서 멈추고 회독 수는 계속
+  let q = null;
+  for (let i = 0; i < 12; i++) { q = pick(q, {day: 1}, day(i), s); q = pick(q, {min: 10}, day(i) + 3600e3, s); }
+  assert.deepEqual([q.nd, q.rd.length, q.ld, C.roundNow(q, C.addDays('2026-12-13', 11)), C.roundNow(q, C.addDays('2026-12-13', 12))], [12, 10, '2026-12-24', 12, 13]);
+  // '이전'으로 다시 고르기처럼 고르기 전 기록에서 다시 계산하면 두 번 세지 않음
+  const r0 = pick(null, {day: 1}, day(0), s), a = pick(r0, {day: 3}, day(1), s), b = pick(r0, {day: 5}, day(1) + 60e3, s);
+  assert.deepEqual([a.nd, b.nd, b.rd.at(-1).p], [2, 2, 7200]);
+  // 옛 판 기기가 rd를 모르고 쓴 날은 hist에서 이어 셈
+  const stale = Object.assign({}, a, {hist: [...a.hist, {d: C.addDays('2026-12-13', 3), p: 1440}]});
+  assert.deepEqual([C.daysOf(stale).nd, C.daysOf(stale).ld, C.daysOf(stale).rd.at(-1)], [3, '2026-12-16', {d: '2026-12-16', p: 1440}]);
+  assert.ok(C.studiedOn(a, '2026-12-14') && !C.studiedOn(a, '2026-12-15'));
 });
 
 test('AI 채점: 기본 모델 하루 한도면 보조 모델로, 그날은 기본 모델을 건너뜀', async () => {

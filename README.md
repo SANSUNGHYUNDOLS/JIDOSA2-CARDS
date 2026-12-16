@@ -9,7 +9,7 @@ Large-scale Flashcard App
 - AI 채점은 선택 기능입니다. 본인 Gemini API 키를 앱 설정에 넣을 때만 켜지고, 키는 본인 Firestore 설정 문서에만 저장됩니다(코드·백업 파일에는 넣지 않음).
 
 ## 폴더
-- `src/` 앱 원본(오늘·카드·골라 보기·설정 화면, 고른 시간과 일정 규칙은 `src/core.js`)
+- `src/` 앱 원본(오늘·카드·골라 보기·설정 화면, 고른 시간과 일정 규칙은 `src/core.js`, 손글씨 판은 `src/ink.js`)
 - `docs/` 배포본. GitHub Pages가 여기서 엽니다. `npm run build`로 만듭니다.
 - `tools/build.mjs` 빌드(esbuild로 묶고 서비스 워커에 판 번호를 넣음)
 - `test/` 자동 시험. `core.test.mjs`(고른 시간·일정 규칙), `e2e.mjs`(가상 기기 두 대로 통과 기준 전체)

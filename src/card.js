@@ -5,8 +5,11 @@ import {S, ACT, CHG, $, esc, chName, hl, openSheet, closeSheet, toast, showTabs,
 import {now} from './clock.js';
 import {buildPrompt, gradeAiAuto, aiErrText} from './ai.js';
 import {shrink, fillPics, openViewer, PICS_PER_NOTE} from './pic.js';
+import {inkHtml, mountInk, inkUnmount, inkDrop, inkBlob} from './ink.js';
 
 const today = () => C.dayOf(now(), S.set.dayStart);
+/** 풀이 방식(기기마다 기억): 떠올리기 · 손글씨(S펜, 2026-12-17) · 타이핑. */
+export const SOLVES = [['recall', '떠올리기'], ['hand', '손글씨'], ['type', '타이핑']];
 const qOf = key => st.qmap[key];
 /** 정답 아래 시간 단추(키보드 1~7). 2026-12-13 사용자 결정: ○△× 판정 대신 다시 볼 시간을 고르는 것이 곧 평가. */
 const PICKS = [{min: 10}, {min: 30}, {min: 60}, {min: 240}, {day: 1}, {day: 3}, {day: 5}];
@@ -58,7 +61,8 @@ function openCard(key) {
 
 /* ---------- 그리기 ---------- */
 function metaChips(q, rec) {
-  const c = [`<span class="chip ${q.grade === 'S' ? 'g' : 'ga'}">${esc(q.grade)}등급</span>`];
+  const n = C.roundNow(rec, today()); // 몇 회독째(공부한 날로 하루 한 번만 셈, 2026-12-17 사용자 결정)
+  const c = [`<span class="chip rnd" title="이 문항을 공부한 날로 센 회독(같은 날은 한 번)">${n}회독</span>`, `<span class="chip ${q.grade === 'S' ? 'g' : 'ga'}">${esc(q.grade)}등급</span>`];
   if (q.star_g?.length) c.push('<span class="chip star">★ 기술사</span>');
   if (q.core) c.push(`<span class="chip">${esc(q.core)}</span>`);
   if (q.latest) c.push('<span class="chip new">최신 시행</span>');
@@ -198,17 +202,19 @@ export function renderCard() {
     ${c.back != null ? `<p class="backn" role="status"><span>앞에서 푼 문항이에요. 시간을 다시 고르면 바꿔 기록해요.</span><button class="lnk" data-act="backKeep">그대로 두기</button></p>` : ''}
     <div class="meta">${metaChips(q, rec)}</div>
     <p class="where">${chName(q.ch.n)} ${esc(q.ch.title)} · ${esc(q.no)}</p>
-    <div class="solve"><div class="seg" role="group" aria-label="풀이 방식">${[['recall', '떠올리기'], ['type', '타이핑']].map(([k, t]) => `<button data-act="solve" data-v="${k}" class="${S.solve === k ? 'on' : ''}" aria-pressed="${S.solve === k}">${t}</button>`).join('')}</div></div>
+    <div class="solve"><div class="seg s3" role="group" aria-label="풀이 방식">${SOLVES.map(([k, t]) => `<button data-act="solve" data-v="${k}" class="${S.solve === k ? 'on' : ''}" aria-pressed="${S.solve === k}">${t}</button>`).join('')}</div></div>
     ${C.isCommon(q) ? `<div class="seg" role="group" aria-label="출제 출처">${['규칙형', '지침형'].map(x => `<button data-act="mode" data-mode="${x}" class="${c.mode === x ? 'on' : ''}" aria-pressed="${c.mode === x}">${x} 문제</button>`).join('')}</div>` : ''}
     <h1 class="stem">${esc(C.stemOf(q, c.mode))}</h1>
     ${q.passage ? passageHtml(c, q) : ''}
     ${q.subs.length > 1 ? stepHtml(c, q, m) : ''}
     ${c.hint ? hintHtml(c, q, m) : ''}
     ${c.writing && !c.revealed ? writeHtml(c) : ''}
+    ${S.solve === 'hand' ? inkHtml(c) : ''}
     ${c.revealed ? myAnsHtml(c) + pastHtml(c) + ansHtml(c, q, m, note) : ''}
   </main><aside class="side">${memoBox(c, q)}${c.revealed ? moreHtml(c, q) : ''}</aside></div></div>`;
   fillPics(app());
   renderBar();
+  if (S.solve === 'hand') mountInk(c, saveSess); else inkUnmount();
   if (c.focusTa) { c.focusTa = false; if (c.writing && !c.revealed) $('#ta')?.focus({preventScroll: true}); } // 타이핑이면 카드를 열 때 입력 칸에
   saveSess();
 }
@@ -217,7 +223,7 @@ export function renderBar() {
   b.hidden = false;
   if (!c.revealed) {
     b.innerHTML = `<div class="wrap wide2"><div class="bb"><button data-act="hint" class="sec"${c.hint >= 3 ? ' disabled' : ''}>${c.hint >= 3 ? '힌트 끝' : '힌트 ' + (c.hint + 1) + '/3'}</button>
-      ${S.solve === 'recall' ? `<button data-act="wr" class="sec${c.writing ? ' act' : ''}">쓰기</button>` : ''}<button data-act="rev" class="pri wide">정답 보기</button></div></div>`;
+      <button data-act="rev" class="pri wide">정답 보기</button></div></div>`;
   } else if (!last) {
     const m = C.subModel(q, c.si, c.mode);
     b.innerHTML = `<div class="wrap wide2"><div class="bb">${c.ck?.[c.si] ? `<span class="cntl" id="bcnt">기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}</span>` : ''}<button data-act="retry" class="sec" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">다시 풀기</button><button data-act="nx" class="pri wide">다음 물음</button></div></div>`;
@@ -290,7 +296,6 @@ ACT.solve = b => { // 카드 밖(오늘 화면 등)에서 바꾸면 지금 화�
   if (S.card && S.view === 'card') { renderCard(); if (S.card.writing && !S.card.revealed) $('#ta')?.focus(); } else ACT._rerender?.();
 };
 ACT.hint = () => { const c = S.card; keepText(); c.hint = Math.min(3, c.hint + 1); c.hintUsed = true; renderCard(); };
-ACT.wr = () => { const c = S.card; keepText(); c.writing = !c.writing; renderCard(); if (c.writing) $('#ta')?.focus(); };
 ACT.rev = () => reveal();
 ACT.nx = () => nextSub();
 ACT.fs = () => { const v = (Number(document.documentElement.dataset.fs || 0) + 1) % 3; document.documentElement.dataset.fs = v; pref.set('fs', v); };
@@ -314,7 +319,7 @@ export function reveal() {
     c.marks[c.si] = auto.filter(m => !(m[0] in keep)).concat(Object.entries(keep).filter(([, v]) => v).map(([s, v]) => { const w = C.splitWords(t).find(x => x.s === +s); return [+s, w ? w.e : +s, v]; })).sort((a, b) => a[0] - b[0]);
   }
   renderCard();
-  if (!q.passage) $('#ans')?.scrollIntoView({block: 'start'});
+  if (!q.passage) $('#ans')?.scrollIntoView({block: S.solve === 'hand' ? 'nearest' : 'start'}); // 손글씨는 쓴 판이 보이게 조금만
 }
 export function nextSub() {
   const c = S.card, q = qOf(c.key), m = C.subModel(q, c.si, c.mode);
@@ -355,7 +360,8 @@ export function choose(pick) {
    반복 묶음의 회차 진행(drill 문서)은 건드리지 않는다. 같은 문항을 뒤에서 또 풀었으면 앞의 것은 보기만 한다. */
 const BACK_MAX = 20;
 const clone = o => o == null ? null : JSON.parse(JSON.stringify(o));
-const backSnap = c => Object.assign(clone(c), {aiBusy: false, focusTa: false, back: null});
+/** 카드 상태 사본. 손글씨는 그 문항을 푸는 동안만이라 빼고, 하던 문항으로 돌아올 때(keepInk)만 둔다. */
+const backSnap = (c, keepInk) => { const {ink, ...rest} = c; return Object.assign(clone(rest), {aiBusy: false, focusTa: false, back: null}, keepInk && ink ? {ink: clone(ink)} : {}); };
 const backEntry = c => c?.back != null ? S.sess?.hist?.[c.back] || null : null;
 const laterSame = (s, i) => (s?.hist || []).slice(i + 1).some(e => e.key === s.hist[i].key);
 /** 더 앞으로 갈 문항이 있나. */
@@ -370,7 +376,7 @@ ACT.back = () => {
   const s = S.sess, i = backTarget();
   if (i < 0) return;
   if (S.card?.aiBusy) { toast('AI 채점이 끝난 뒤에 눌러 주세요.'); return; }
-  if (s.backIdx == null) { keepText(); s.resume = {card: S.card ? backSnap(S.card) : null, qi: s.qi ?? null}; }
+  if (s.backIdx == null) { keepText(); s.resume = {card: S.card ? backSnap(S.card, true) : null, qi: s.qi ?? null}; }
   s.backIdx = i;
   S.card = Object.assign(clone(s.hist[i].card), {back: i, openedAt: now()});
   showCard();
@@ -418,6 +424,7 @@ function clearSub(c, si) {
   for (const k of subKeys(c.ai, si)) delete c.ai[k];
   if (c.ck) delete c.ck[si];
   c.texts[si] = ''; delete c.marks[si]; delete c.keep[si]; delete c.segsOk[si];
+  inkDrop(c, si); // 다시 풀면 손글씨도 지운다
   sess.set('draft:' + c.key + ':' + si, null);
 }
 /** 처음 푼 것으로 돌려놓은 체크(c는 그대로 둔다). 막대 머리의 '처음 N/M'에만 쓴다. */
@@ -635,6 +642,21 @@ async function picAddFiles(files) {
   }
   picMsg(err || (added ? '그림 ' + added + '장을 넣었어요. 저장을 눌러야 남아요.' : ''));
 }
+/** 손글씨를 지금 물음 메모의 그림으로 붙인다(메모 창을 열지 않고 바로 저장). */
+ACT.inkMemo = async () => {
+  const c = S.card; if (!c || !ready()) return;
+  const q = qOf(c.key), si = c.si;
+  if (C.noteSub(st.notes[c.key], si).pics.length >= PICS_PER_NOTE) { toast('메모 하나에 ' + PICS_PER_NOTE + '장까지 넣을 수 있어요.'); return; }
+  const b = await inkBlob(c, si); if (!b) { toast('먼저 써 주세요.'); return; }
+  try {
+    const r = await shrink(b), id = picNewId(), u8 = new Uint8Array(await r.blob.arrayBuffer());
+    putPic(id, {key: c.key, mime: r.mime, w: r.w, h: r.h, u8}); // 그림을 먼저 올린다
+    const n0 = st.notes[c.key] || {}, s0 = C.noteSub(n0, si); // 그새 바뀐 메모를 다시 읽는다
+    putDoc('note', c.key, C.withSub(Object.assign({}, n0, {key: c.key, no: q.no, items: n0.items || {}, at: Math.max(now(), (n0.at || 0) + 1)}), si, Object.assign({}, s0, {pics: [...s0.pics, {id, w: r.w, h: r.h}]})));
+    toast('손글씨를 메모 그림으로 붙였어요.');
+    if (S.card === c && S.view === 'card') renderCard();
+  } catch (e) { toast(e?.message || '메모에 붙이지 못했어요.'); }
+};
 ACT.picAdd = () => { const i = $('#picf'); if (i) { i.value = ''; i.click(); } };
 CHG.picf = el => { const fs = [...(el.files || [])]; el.value = ''; if (fs.length) picAddFiles(fs); };
 ACT.picDel = b => {

@@ -160,12 +160,16 @@ await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 시간을 고�
   for (const q of [qDan, qCom, qBlank, qEssay]) assert(docs.some(d => d.key === q.key && d.reps === 1), q.no + ' 저장 안 됨');
   await pA.reload({waitUntil: 'load'});
   await waitFor(pA, n => window.__jd?.store.allReady() && window.__jd.st.qs?.length === n, NQ, 20000);
-  const got = await J(pA, ks => ks.map(k => window.__jd.st.recs[k]?.r3?.length || 0), [qDan.key, qCom.key, qBlank.key, qEssay.key]);
-  assert(got.every(x => x === 1), '새로 고친 뒤 기록 ' + got);
+  const got = await J(pA, ks => ks.map(k => { const r = window.__jd.st.recs[k]; return [r?.nd, r?.rd?.length, r?.r3].join(); }), [qDan.key, qCom.key, qBlank.key, qEssay.key]);
+  assert(got.every(x => x === '1,1,'), '새로 고친 뒤 기록(회독 1) ' + got);
+  // 같은 날 다시 열면 카드 위 회독 칩은 그대로 1회독
+  await open(pA, qDan.key); const chip = await J(pA, () => document.querySelector('.meta .chip.rnd')?.textContent);
+  assert(chip === '1회독', '회독 칩 ' + chip);
   await go(pA, '#today'); await waitFor(pA, () => document.querySelector('.qmap .pgc'));
-  const pv = await J(pA, () => ({h: document.querySelector('.pgr .pgh')?.innerText.replace(/\s+/g, ' '), seg: [...document.querySelector('.pgr .pgb').children].map(s => s.className),
-    sq: [0, 1, 2, 3].map(k => document.querySelectorAll('.qmap .pgc .q' + k).length), pace: document.querySelector('.pace')?.innerText || ''}));
-  assert(new RegExp('1회독 ?1% ?4/' + NQ).test(pv.h) && pv.seg.join() === 's-later,s-tmr,s-now' && pv.sq.join() === (NQ - 4) + ',4,0,0' && /하루 평균/.test(pv.pace), '회독 현황 ' + JSON.stringify(pv));
+  const pv = await J(pA, () => { const g = [...document.querySelector('.pgs').children]; return {rows: g.length / 3, h: g.slice(0, 3).map(e => e.innerText).join(' ').replace(/\s+/g, ' '), seg: [...g[1].children].map(s => s.className),
+    sq: [0, 1, 2, 3].map(k => document.querySelectorAll('.qmap .pgc .q' + k).length), pace: document.querySelector('.pace')?.innerText || '', done: document.querySelector('.today .done')?.innerText.replace(/\s+/g, ' '), left: document.querySelector('.today div:nth-child(2) span')?.textContent}; });
+  assert(pv.rows === 10 && new RegExp('1회독 ?1% ?4/' + NQ).test(pv.h) && pv.seg.join() === 's-later,s-tmr,s-now' && pv.sq.join() === (NQ - 4) + ',4,0,0' && /하루 평균/.test(pv.pace) && /10회독/.test(pv.pace), '회독 현황 ' + JSON.stringify(pv));
+  assert(pv.done === '4 오늘 푼' && pv.left === '남은 공부', '오늘 푼 문항 ' + JSON.stringify(pv));
   const c = await rec(pA, qCom.key);
   return `공통 문항 mode=${c.mode}, 단답 step=${(await rec(pA, qDan.key)).step}`;
 });
@@ -507,7 +511,7 @@ await step('14. 시험 시계: 고른 시간(10분·30분·1시간·4시간) 뒤
   r = await rec(pA, N1.key); const td = await today(pA);
   const ds0 = await J(pA, d => window.__jd.C.dayStartMs(d, window.__jd.S.set.dayStart), r.due);
   assert(r.step === -1 && r.iv === 1 && r.due === await J(pA, d => window.__jd.C.addDays(d, 1), td) && r.dueAt === ds0, '1일 ' + JSON.stringify([r.step, r.iv, r.due]));
-  assert(r.r3[0].p === 10 && r.hist.length === 5 && r.hist.every(h => !('v' in h)), 'r3·hist ' + JSON.stringify([r.r3, r.hist.length]));
+  assert(r.rd[0].p === 10 && r.nd === 1 && r.rd.length === 1 && r.hist.length === 5 && r.hist.every(h => !('v' in h)), 'rd·hist ' + JSON.stringify([r.rd, r.nd, r.hist.length]));
   log.push('1일 → 내일 ' + r.due + ' 하루 시작부터, 1회독 칸은 그날 처음 고른 10분');
   // 오늘 반복 묶음: 2문항, 2회, 60분 → 1회차는 '다음'만(일정 그대로), 2회차에서 시간
   const M1 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1), M2 = take(q => q.grade === 'A' && q.kind !== '공통' && q.subs.length === 1);
@@ -734,8 +738,10 @@ await step('19. 이전 문제: 앞 문항을 정답이 열린 채로 다시 보�
   await onCard(qB1.key); await cardReady(pA);
   assert(!(await pA.$('[data-act=back]')), '첫 문항에 이전 단추');
   // 1번: 답을 쓰고 3일을 잘못 고름
-  if (!(await pA.$('#ta'))) await press(pA, '[data-act=wr]');
+  const wasType = !!(await pA.$('#ta')); // 아래 '쓰기' 단추는 없어짐(2026-12-17): 위쪽 탭으로 타이핑을 열었다가 되돌린다
+  if (!wasType) await press(pA, '.solve [data-act=solve][data-v=type]');
   await pA.waitForSelector('#ta'); await pA.type('#ta', '이전 시험 답');
+  if (!wasType) { await press(pA, '.solve [data-act=solve][data-v=recall]'); await waitFor(pA, () => !document.querySelector('#ta')); }
   await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
   await press(pA, '.ans button.it');
   await pA.click(pickSel('3일'));
@@ -747,14 +753,14 @@ await step('19. 이전 문제: 앞 문항을 정답이 열린 채로 다시 보�
   const ck2 = await J(pA, () => JSON.stringify(window.__jd.S.card.checks));
   await press(pA, 'header [data-act=back]');
   await onCard(qB1.key, 0);
-  const v = await J(pA, () => ({rev: window.__jd.S.card.revealed, ta: window.__jd.S.card.texts[0], bar: document.getElementById('bar').innerText, was: document.querySelector('.tbtn.was')?.dataset.i, note: !!document.querySelector('.backn'), more: !!document.querySelector('header [data-act=back]')}));
-  assert(v.rev && v.ta === '이전 시험 답' && /처음 고른 것 3일/.test(v.bar) && v.was === '5' && v.note && !v.more, '이전 화면 ' + JSON.stringify(v));
+  const v = await J(pA, () => ({rev: window.__jd.S.card.revealed, ta: window.__jd.S.card.texts[0], bar: document.getElementById('bar').innerText, was: document.querySelector('.tbtn.was')?.dataset.i, note: !!document.querySelector('.backn'), more: !!document.querySelector('header [data-act=back]'), chip: document.querySelector('.meta .chip.rnd')?.textContent}));
+  assert(v.rev && v.ta === '이전 시험 답' && /처음 고른 것 3일/.test(v.bar) && v.was === '5' && v.note && !v.more && v.chip === r1.nd + '회독', '이전 화면 ' + JSON.stringify(v));
   // 1일로 다시 고르면 기록을 바꿔 쓰고(회독 수 1, 내 답안 1개) 하던 2번으로(체크 그대로)
   await pA.click(pickSel('1일'));
   await onCard(qB2.key);
   const r1b = await rec(pA, qB1.key), a1b = await J(pA, k => window.__jd.st.ans[k].list, qB1.key);
   const s2 = await J(pA, () => ({rev: window.__jd.S.card.revealed, ck: JSON.stringify(window.__jd.S.card.checks), done: window.__jd.S.sess.done.map(d => d.p)}));
-  assert(r1b.reps === 1 && r1b.p === 1440 && r1b.hist.length === r1.hist.length && r1b.at > r1.at, '다시 고른 기록 ' + JSON.stringify([r1b.reps, r1b.p, r1b.hist.length, r1.hist.length]));
+  assert(r1b.reps === 1 && r1b.p === 1440 && r1b.hist.length === r1.hist.length && r1b.at > r1.at && r1b.nd === r1.nd && r1b.rd.at(-1).p === 1440, '다시 고른 기록 ' + JSON.stringify([r1b.reps, r1b.p, r1b.hist.length, r1.hist.length, r1b.nd, r1.nd, r1b.rd]));
   assert(a1b.length === 1 && a1b[0].p === 1440 && a1b[0].text === '이전 시험 답', '다시 고른 내 답안 ' + JSON.stringify(a1b));
   assert(s2.rev && s2.ck === ck2 && JSON.stringify(s2.done) === '[1440]', '하던 문항 ' + JSON.stringify(s2));
   // 다시 이전 → 그대로 두기: 기록 안 바뀜
@@ -776,6 +782,81 @@ await step('19. 이전 문제: 앞 문항을 정답이 열린 채로 다시 보�
   await waitFor(pB, ([k1, k2]) => window.__jd.st.recs[k1]?.p === 1440 && window.__jd.st.recs[k2]?.p === 7200, [qB1.key, qB2.key], 15000);
   assert((await J(pB, k => window.__jd.st.recs[k].reps, qB1.key)) === 1, 'B 회독 수');
   return '3일 → 1일로 바꿈(회독 1·내 답안 1개), 하던 문항 체크 그대로, 그대로 두기, 끝 화면에서 키 7로 5일, B에도 마지막 것만';
+});
+
+await step('20. 손글씨: 위쪽 탭 셋(아래 쓰기 단추 없음), S펜·마우스로 쓰고 손가락은 화면 넘기기(펜 바로 뒤 손바닥은 무시), 지우개·S펜 옆 단추·되돌리기·모두 지우기, 정답 뒤 빨간 펜, 폭이 바뀌어도 그대로, 메모에 붙이기, 다시 풀기·다음 문항이면 지움', async () => {
+  const qH = take(q => q.subs.length === 1 && !q.passage && q.kind !== '공통'), qH2 = take(q => q.subs.length === 1 && !q.passage && q.kind !== '공통');
+  await pA.setViewport({width: 900, height: 500});
+  await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=hand]');
+  await open(pA, qH.key); await pA.waitForSelector('#inkcv');
+  const t0 = await J(pA, () => ({segs: [...document.querySelectorAll('.solve [data-act=solve]')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')).join(), wr: !!document.querySelector('[data-act=wr]'), ta: !!document.querySelector('#ta'), bar: document.getElementById('bar').innerText.replace(/\s+/g, ' ')}));
+  assert(t0.segs === '떠올리기,손글씨*,타이핑' && !t0.wr && !t0.ta && !/쓰기/.test(t0.bar), '탭·아래 막대 ' + JSON.stringify(t0));
+  const cdp = await pA.target().createCDPSession();
+  const padBox = async () => { await J(pA, () => { const cv = document.querySelector('#inkcv'); window.scrollTo(0, cv.getBoundingClientRect().top + window.scrollY - 70); }); await sleep(80); return (await pA.$('#inkcv')).boundingBox(); }; // 판 윗변을 고정 머리(52px) 바로 아래로
+  const strokes = () => J(pA, () => (window.__jd.S.card.ink?.[window.__jd.S.card.si]?.s || []).map(s => s.c + s.p.length));
+  const pen = async (pts, buttons = 1) => { // CDP로 S펜(pointerType pen) 획
+    const b = await padBox(), P = pts.map(([x, y]) => [b.x + x, b.y + y]);
+    await cdp.send('Input.dispatchMouseEvent', {type: 'mousePressed', x: P[0][0], y: P[0][1], button: 'left', buttons, clickCount: 1, pointerType: 'pen', force: 0.5});
+    for (const [x, y] of P.slice(1)) await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x, y, button: 'left', buttons, pointerType: 'pen', force: 0.6});
+    const l = P[P.length - 1]; await cdp.send('Input.dispatchMouseEvent', {type: 'mouseReleased', x: l[0], y: l[1], button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen'});
+    await sleep(60);
+  };
+  const finger = async (x, y0, y1) => { // 손가락으로 판 위를 끌고, 끌기 전후 화면 위치를 돌려준다
+    const b = await padBox(), X = b.x + x, Y0 = b.y + y0, Y1 = b.y + y1, tp = y => [{x: X, y, radiusX: 4, radiusY: 4, force: 0.5, id: 1}], before = await J(pA, () => window.scrollY);
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: tp(Y0)});
+    for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: tp(Y0 + (Y1 - Y0) * i / 6)});
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); await sleep(400);
+    return {before, after: await J(pA, () => window.scrollY)}; };
+  const line = (x0, y0, x1, y1, n = 8) => Array.from({length: n + 1}, (_, i) => [x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]);
+  // 펜 획 A(검정), 펜을 막 뗀 손가락은 손바닥으로 보고 무시
+  await pen(line(40, 40, 260, 60));
+  const f1 = await finger(400, 200, 80), a1 = await strokes();
+  assert(a1.length === 1 && a1[0][0] === 'k' && f1.after === f1.before, '펜 획·손바닥 무시 ' + JSON.stringify([a1, f1]));
+  // 잠시 뒤 손가락: 그리지 않고 화면을 넘김
+  await sleep(800); const f2 = await finger(400, 220, 100), a2 = await strokes();
+  assert(a2.length === 1 && f2.after > f2.before + 40, '손가락 넘기기 ' + JSON.stringify([a2, f2]));
+  // 마우스 획 B(PC)
+  { const b = await padBox(); await pA.mouse.move(b.x + 60, b.y + 160); await pA.mouse.down(); for (let i = 1; i <= 8; i++) await pA.mouse.move(b.x + 60 + i * 25, b.y + 160 + i * 4); await pA.mouse.up(); await sleep(60); }
+  assert((await strokes()).length === 2, '마우스 획 ' + JSON.stringify(await strokes()));
+  // 지우개로 A를 지우고 되돌리기, 모두 지우기와 되돌리기, 한 획 되돌리기
+  await tap(pA, '[data-act=inkErase]'); await pen(line(150, 20, 150, 90)); const e1 = await strokes();
+  await tap(pA, '[data-act=inkUndo]'); const e2 = await strokes();
+  await tap(pA, '[data-act=inkPen]'); await tap(pA, '[data-act=inkClear]'); const e3 = await strokes();
+  await tap(pA, '[data-act=inkUndo]'); const e4 = await strokes();
+  assert(e1.length === 1 && e2.length === 2 && e3.length === 0 && e4.length === 2, '지우개·되돌리기·모두 지우기 ' + JSON.stringify([e1, e2, e3, e4]));
+  // S펜 옆 단추를 누른 채 그으면 지우개(펜 도구 그대로)
+  await pen(line(150, 20, 150, 90), 3); const e5 = await strokes();
+  assert(e5.length === 1 && await J(pA, () => document.querySelector('[data-act=inkPen]').classList.contains('on')), 'S펜 옆 단추 지우개 ' + JSON.stringify(e5));
+  await tap(pA, '[data-act=inkUndo]');
+  // 정답을 열면 빨간 펜, 앞 글씨는 검정 그대로, 판은 정답 위에 남음
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  const r0 = await J(pA, () => ({lab: document.querySelector('[data-act=inkPen]').textContent, order: !!(document.querySelector('.ink').compareDocumentPosition(document.querySelector('.ans')) & 4)}));
+  await pen(line(60, 260, 300, 250)); const r1 = await strokes();
+  assert(r0.lab === '빨간 펜' && r0.order && r1.length === 3 && r1[2][0] === 'r' && r1[0][0] === 'k', '빨간 펜 ' + JSON.stringify([r0, r1]));
+  // 폭이 바뀌어도(태블릿 세로·폰) 같은 획을 다시 그림
+  const ink0 = await J(pA, () => JSON.stringify(window.__jd.S.card.ink));
+  await pA.setViewport({width: 412, height: 800}); await sleep(300);
+  const px = await J(pA, () => { const cv = document.querySelector('#inkcv'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i + 3] > 200 && (d[i] < 90 || (d[i] > 150 && d[i + 1] < 110))) n++; return {w: cv.width, css: cv.clientWidth, n}; }); // 검정·빨강 획 점(줄은 밝은 회색이라 안 셈)
+  assert(ink0 === await J(pA, () => JSON.stringify(window.__jd.S.card.ink)) && px.css < 412 && px.n > 20, '폭 바뀜 ' + JSON.stringify(px));
+  await pA.setViewport({width: 900, height: 500});
+  // 메모에 붙이기: 물음 메모 그림이 하나 늘고 메모 상자에 보임
+  const k = qH.key, pics0 = await J(pA, k => (window.__jd.st.notes[k]?.pics || []).length, k);
+  await tap(pA, '[data-act=inkMemo]');
+  await waitFor(pA, ([k, n]) => (window.__jd.st.notes[k]?.pics || []).length === n + 1 && document.querySelector('.memo .pic'), [k, pics0], 15000);
+  const pic = await J(pA, k => window.__jd.st.notes[k].pics.at(-1), k);
+  assert(pic.w > 100 && pic.h > 40, '메모 그림 ' + JSON.stringify(pic));
+  // 다시 풀기면 지우고, 시간을 고른 다음 문항은 빈 판
+  await tap(pA, '[data-act=retry]'); await waitFor(pA, () => !window.__jd.S.card.revealed);
+  assert((await strokes()).length === 0 && await J(pA, () => document.querySelector('[data-act=inkClear]').disabled), '다시 풀기 뒤 손글씨');
+  await pen(line(40, 40, 200, 60)); await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  await J(pA, ks => window.__jd.card.startPick(ks, '손글씨'), [k, qH2.key]);
+  await waitFor(pA, k => window.__jd.S.card?.key === k, k); await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  await pA.click(pickSel('1일')); await waitFor(pA, k => window.__jd.S.card?.key === k, qH2.key); await pA.waitForSelector('#inkcv');
+  assert((await strokes()).length === 0, '다음 문항 손글씨 ' + JSON.stringify(await strokes()));
+  await pA.screenshot({path: OUT + '/e20-hand-900.png'});
+  await cdp.detach();
+  await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=recall]');
+  return `펜·마우스 획, 손바닥 무시·손가락 넘기기 ${f2.after - f2.before}px, 지우개·옆 단추·되돌리기·모두 지우기, 빨간 펜, 폭 412에서 다시 그림(점 ${px.n}), 메모 그림 ${pic.w}×${pic.h}, 다시 풀기·다음 문항 빈 판`;
 });
 
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
