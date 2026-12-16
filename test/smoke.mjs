@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import {serve, resetEmu, makeUser, device, newPage, sleep, waitFor, text, BASIC, ROOT, listDocs} from './lib.mjs';
 const errs = [];
 await resetEmu();
@@ -14,7 +15,8 @@ await p.screenshot({path: ROOT + '/test/out/s1-nobank.png'});
 await p.evaluate(() => location.hash = '#settings');
 await waitFor(p, () => document.querySelector('#bankf'));
 const [fc] = await Promise.all([p.waitForFileChooser(), p.click('[data-act=bankPick]')]); await fc.accept([BASIC]);
-try { await waitFor(p, () => /270문항 · 30장/.test(document.body.textContent), null, 30000); } catch (e) { console.log('bankmsg:', await text(p, '#bankmsg'), errs); await p.screenshot({path: ROOT + '/test/out/s-fail.png'}); process.exit(1); }
+const NQ = JSON.parse(fs.readFileSync(BASIC, 'utf8')).chapters.reduce((a, c) => a + c.questions.length, 0);
+try { await waitFor(p, n => new RegExp(n + '문항 · 30장').test(document.body.textContent), NQ, 30000); } catch (e) { console.log('bankmsg:', await text(p, '#bankmsg'), errs); await p.screenshot({path: ROOT + '/test/out/s-fail.png'}); process.exit(1); }
 await p.evaluate(() => location.hash = '#today');
 await waitFor(p, () => /오늘 공부/.test(document.body.textContent) && document.querySelector('.go:not([disabled])'), null, 30000);
 console.log('today:', (await text(p, '.today')).replace(/\s+/g, ' '));

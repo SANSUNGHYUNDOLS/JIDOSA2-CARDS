@@ -6,6 +6,7 @@ import path from 'node:path';
 import {serve, resetEmu, makeUser, device, newPage, sleep, waitFor, text, BASIC, ROOT, listDocs, docObj} from './lib.mjs';
 
 const OUT = path.join(ROOT, 'test/out'), URL0 = 'http://127.0.0.1:5173/';
+const NQ = JSON.parse(fs.readFileSync(BASIC, 'utf8')).chapters.reduce((a, c) => a + c.questions.length, 0); // 문항 수(문항 파일에서)
 const errs = [], R = [], CALC = [];
 const assert = (c, m) => { if (!c) throw new Error(m); };
 async function step(name, fn) {
@@ -24,7 +25,7 @@ async function login(page, email, pw) {
   await page.click('#lform button');
   await waitFor(page, () => window.__jd?.st.user && window.__jd.store.allReady(), null, 20000);
 }
-const bankReady = page => waitFor(page, () => window.__jd?.st.qs?.length === 270, null, 40000);
+const bankReady = page => waitFor(page, n => window.__jd?.st.qs?.length === n, NQ, 40000);
 async function importBank(page) {
   await go(page, '#settings');
   await waitFor(page, () => document.querySelector('[data-act=bankPick]'));
@@ -101,7 +102,7 @@ await step('1. 로그인과 문항 불러오기(가상 기기 A)', async () => {
   return t;
 });
 
-await step('2. 270문항 카드가 모두 열리고 undefined·null·빈 정답이 없음, 핵심어·두문자 힌트와 외우는 법 팁은 물음마다(공통은 두 형 모두), 공통 항목은 형에 맞는 문구와 비교 줄', async () => {
+await step('2. ' + NQ + '문항 카드가 모두 열리고 undefined·null·빈 정답이 없음, 핵심어·두문자 힌트와 외우는 법 팁은 물음마다(공통은 두 형 모두), 공통 항목은 형에 맞는 문구와 비교 줄', async () => {
   const bad = await J(pA, () => {
     const {st, card, S} = window.__jd, out = []; let n = 0, nm = 0, nt = 0, nj = 0;
     for (const q of st.qs) for (const mode of (q.kind === '공통' ? ['규칙형', '지침형'] : [null])) {
@@ -158,13 +159,13 @@ await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 시간을 고�
   const docs = (await listDocs(UID, 'rec')).map(docObj);
   for (const q of [qDan, qCom, qBlank, qEssay]) assert(docs.some(d => d.key === q.key && d.reps === 1), q.no + ' 저장 안 됨');
   await pA.reload({waitUntil: 'load'});
-  await waitFor(pA, () => window.__jd?.store.allReady() && window.__jd.st.qs?.length === 270, null, 20000);
+  await waitFor(pA, n => window.__jd?.store.allReady() && window.__jd.st.qs?.length === n, NQ, 20000);
   const got = await J(pA, ks => ks.map(k => window.__jd.st.recs[k]?.r3?.length || 0), [qDan.key, qCom.key, qBlank.key, qEssay.key]);
   assert(got.every(x => x === 1), '새로 고친 뒤 기록 ' + got);
   await go(pA, '#today'); await waitFor(pA, () => document.querySelector('.qmap .pgc'));
   const pv = await J(pA, () => ({h: document.querySelector('.pgr .pgh')?.innerText.replace(/\s+/g, ' '), seg: [...document.querySelector('.pgr .pgb').children].map(s => s.className),
     sq: [0, 1, 2, 3].map(k => document.querySelectorAll('.qmap .pgc .q' + k).length), pace: document.querySelector('.pace')?.innerText || ''}));
-  assert(/1회독 ?1% ?4\/270/.test(pv.h) && pv.seg.join() === 's-later,s-tmr,s-now' && pv.sq.join() === '266,4,0,0' && /하루 평균/.test(pv.pace), '회독 현황 ' + JSON.stringify(pv));
+  assert(new RegExp('1회독 ?1% ?4/' + NQ).test(pv.h) && pv.seg.join() === 's-later,s-tmr,s-now' && pv.sq.join() === (NQ - 4) + ',4,0,0' && /하루 평균/.test(pv.pace), '회독 현황 ' + JSON.stringify(pv));
   const c = await rec(pA, qCom.key);
   return `공통 문항 mode=${c.mode}, 단답 step=${(await rec(pA, qDan.key)).step}`;
 });
@@ -216,7 +217,7 @@ await step('6. 오프라인으로 새로 연 앱도 공부 화면이 뜸', async
   const p2 = await newPage(A, errs, 'A2');
   await p2.setOfflineMode(true);
   await p2.goto(URL0 + '#today', {waitUntil: 'load'});
-  await waitFor(p2, () => window.__jd?.st.qs?.length === 270 && document.querySelector('.today'), null, 25000);
+  await waitFor(p2, n => window.__jd?.st.qs?.length === n && document.querySelector('.today'), NQ, 25000);
   const t = (await text(p2, '.today')).replace(/\s+/g, ' ');
   await p2.screenshot({path: OUT + '/e6-offline-open.png'});
   await p2.close();

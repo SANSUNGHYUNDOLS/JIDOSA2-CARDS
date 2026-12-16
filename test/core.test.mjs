@@ -85,7 +85,7 @@ test('필요한 수(req): alt_n과 min(n, 항목 수)', () => {
     assert.equal(ta.got, ta.need, q.no); assert.equal(C.checkTally(q, mode, {}, ckAll).got, 0); assert.equal(C.checkTally(q, mode, all, {}), null);
   }
   assert.ok(n >= 524);
-  assert.equal(QS.length, 270);
+  assert.equal(QS.length, bank.chapters.reduce((a, c) => a + c.questions.length, 0)); assert.ok(QS.length >= 270);
 });
 
 test('오늘 할 것: 분·시간 단위 → 날 단위 → 새 문항, 하루 새 문항 수, 쉬기, 앞당기기', () => {
@@ -112,7 +112,7 @@ test('오늘 할 것: 분·시간 단위 → 날 단위 → 새 문항, 하루 �
 test('막판 회독: 시험 30일 전부터 안 푼 문항을 남은 날에 나눠 더함', () => {
   const s = set0({newPerDay: 0}), now = T('2027-05-26T09:00');  // 남은 10일
   const t = C.buildToday(QS, {}, s, now, null);
-  assert.ok(t.finalOn); assert.equal(t.finalN, 27);           // 270 ÷ 10
+  assert.ok(t.finalOn); assert.equal(t.finalN, Math.ceil(QS.length / 10)); // 문항 수 ÷ 남은 10일(올림)
   assert.equal(t.dayDue[0].order, 1);
 });
 
@@ -190,8 +190,8 @@ test('제미나이 검수 반영: 핵심어 칸·고를 수·표시 값·답안 
 });
 
 test('두문자 물음마다(물음 표시)·공통 문항 형·힌트 고치기 자리', () => {
-  const q1 = Q('A-공통-규-별4-01');
-  assert.deepEqual(q1.subs.map((_, i) => C.mnemOf(q1, i, null)), ['타워 종순도인지', '', '차량계 종운작']); // 물음2는 두문자 없음
+  const q1 = Q('A-공통-규-별4-02');
+  assert.deepEqual(q1.subs.map((_, i) => C.mnemOf(q1, i, null)), ['굴착 조사 형균매지', '계획 방인매연흙지', '']); // 물음3은 두문자 없음(문항 파일 개정본_202612162334부터 별4-01은 물음2에도 두문자가 있음)
   const q2 = Q('A-공통-규-별4-04'); // 여러 물음에 함께 쓰는 조각(물음1·2)
   assert.deepEqual(q2.subs.map((_, i) => C.mnemOf(q2, i, null)), ['추낙전협붕', '추낙전협붕 / 하역운반기계는 + 운행경로·작업방법']);
   const q3 = Q('S-흙막이-지굴-23-01'); // 표시 하나가 다음 표시까지 여러 조각
@@ -201,7 +201,7 @@ test('두문자 물음마다(물음 표시)·공통 문항 형·힌트 고치기
   assert.equal(C.mnemOf(q4, 0, '지침형'), '공통 견(외력)경안계(30도·7m) / [지] 정폭목지발장못');
   // 여러 물음 + 두문자 문항 모두: 표시가 새어 나오지 않고, 표시의 물음 번호가 물음 수 안, 한 물음 이상은 두문자가 있음
   const multi = QS.filter(q => q.mnem && q.subs.length > 1);
-  assert.equal(multi.length, 85);
+  assert.ok(multi.length >= 85); // 270문항 판 85, 273문항 판 88
   for (const q of multi) {
     for (const md of C.isCommon(q) ? ['규칙형', '지침형'] : [null]) {
       const parts = q.subs.map((_, i) => C.mnemOf(q, i, md));
