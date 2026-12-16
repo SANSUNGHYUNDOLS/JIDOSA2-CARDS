@@ -908,6 +908,67 @@ await step('21. 메모 단추: 정답 전 아래 막대 [힌트][메모][정답 
   return `막대 힌트·메모·정답 보기, 닫기 자리 맞음(412 취소 / 412·700·1280 닫기, 세로 차이 ${[d0, ...ds].join('·')}px), 긴 메모 아래 줄 고정, 바깥 누름 닫힘(넓은 화면 오른쪽 칸 포함), 고치는 중엔 안 닫힘`;
 });
 
+await step('22. 바깥 누르기: 손글씨 판·타이핑 칸 밖을 손가락·S펜으로 톡 누르면 떠올리기(다음 문항도), 쓴 것은 남음, 손바닥(펜 바로 뒤·넓게 닿음)·끌기·단추·판 가까이·마우스는 그대로', async () => {
+  const q1 = take(q => q.subs.length === 1 && !q.passage && q.kind !== '공통'), q2 = take(q => q.subs.length === 1 && !q.passage && q.kind !== '공통');
+  await pA.setViewport({width: 900, height: 700});
+  await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=hand]');
+  await J(pA, ks => window.__jd.card.startPick(ks, '바깥 누르기'), [q1.key, q2.key]);
+  await waitFor(pA, k => window.__jd.S.card?.key === k, q1.key); await cardReady(pA); await pA.waitForSelector('#inkcv');
+  await J(pA, () => window.scrollTo(0, 0));
+  const cdp = await pA.target().createCDPSession();
+  const now = () => J(pA, () => ({solve: window.__jd.S.solve, pad: !!document.querySelector('#inkcv'), ta: !!document.querySelector('#ta')}));
+  const mid = async sel => { const b = await (await pA.$(sel)).boundingBox(); return [b.x + b.width / 2, b.y + Math.min(b.height / 2, 14)]; };
+  const touch = async (x, y, r = 4, dy = 0) => { // 손가락 톡(dy: 끌기)
+    const tp = yy => [{x, y: yy, radiusX: r, radiusY: r, force: 0.5, id: 1}];
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: tp(y)});
+    for (let i = 1; dy && i <= 5; i++) await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: tp(y + dy * i / 5)});
+    await sleep(40); await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); await sleep(250);
+  };
+  const penTap = async (x, y) => {
+    await cdp.send('Input.dispatchMouseEvent', {type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: 0.5});
+    await cdp.send('Input.dispatchMouseEvent', {type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen'}); await sleep(250);
+  };
+  const stroke = async () => { const b = await (await pA.$('#inkcv')).boundingBox(), P = Array.from({length: 9}, (_, i) => [b.x + 40 + i * 20, b.y + 40 + i * 2]);
+    await cdp.send('Input.dispatchMouseEvent', {type: 'mousePressed', x: P[0][0], y: P[0][1], button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: 0.5});
+    for (const [x, y] of P.slice(1)) await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x, y, button: 'left', buttons: 1, pointerType: 'pen', force: 0.6});
+    await cdp.send('Input.dispatchMouseEvent', {type: 'mouseReleased', x: P[8][0], y: P[8][1], button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen'}); await sleep(60); };
+  const nInk = () => J(pA, () => (window.__jd.S.card.ink?.[window.__jd.S.card.si]?.s || []).length);
+  // 펜으로 쓰고 곧바로 문제 글을 손가락으로 톡: 손바닥으로 보고 그대로
+  await stroke(); let [x, y] = await mid('.stem'); await touch(x, y); const s1 = await now();
+  await sleep(1100);
+  await touch(x, y, 30); const s2 = await now(); // 넓게 닿음(손바닥)
+  await touch(x, y, 4, 40); const s3 = await now(); // 끌기
+  { const [bx, by] = await mid('[data-act=inkPen]'); await touch(bx, by); } const s4 = await now(); // 판 도구 단추
+  const pb = await (await pA.$('#inkpad')).boundingBox(), nx = pb.x - 10, ny = pb.y + 60;
+  const nearIn = await J(pA, ([x, y]) => { const el = document.elementFromPoint(x, y); return !!el?.closest('#app .card') && !el.closest('.ink'); }, [nx, ny]);
+  await touch(nx, ny); const s5 = await now(); // 판 왼쪽 가장자리 10px
+  await pA.mouse.click(x, y); await sleep(150); const s6 = await now(); // PC 마우스
+  assert([s1, s2, s3, s4, s5, s6].every(s => s.solve === 'hand' && s.pad), '바뀌면 안 되는데 바뀜 ' + JSON.stringify([s1, s2, s3, s4, s5, s6]));
+  // 잠시 뒤 손가락으로 문제 글 톡 → 떠올리기, 쓴 글씨는 그 물음에 남음, 탭 다시 누르면 보임
+  [x, y] = await mid('.stem'); await touch(x, y);
+  const r1 = await J(pA, () => ({solve: window.__jd.S.solve, pad: !!document.querySelector('#inkcv'), on: document.querySelector('.solve .on')?.textContent, pref: localStorage.getItem('jd.solve'), toast: document.getElementById('toast')?.textContent, n: (window.__jd.S.card.ink?.[0]?.s || []).length}));
+  assert(r1.solve === 'recall' && !r1.pad && r1.on === '떠올리기' && r1.pref === '"recall"' && r1.toast === '떠올리기로 바꿨어요' && r1.n === 1, '손가락 톡 → 떠올리기 ' + JSON.stringify(r1));
+  await press(pA, '[data-act=solve][data-v=hand]'); await pA.waitForSelector('#inkcv'); const n2 = await nInk();
+  assert(n2 === 1, '손글씨 다시 ' + n2);
+  // S펜으로 톡은 바로(펜을 막 썼어도)
+  await stroke(); [x, y] = await mid('.stem'); await penTap(x, y); const r2 = await now();
+  assert(r2.solve === 'recall' && !r2.pad, 'S펜 톡 ' + JSON.stringify(r2));
+  // 다음 문항도 떠올리기
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans'); await pA.click(pickSel('1일'));
+  await waitFor(pA, k => window.__jd.S.card?.key === k, q2.key); await cardReady(pA); const r3 = await now();
+  assert(r3.solve === 'recall' && !r3.pad && !r3.ta, '다음 문항 ' + JSON.stringify(r3));
+  // 타이핑: 친 글은 남고, 바깥 톡 → 떠올리기, 다시 타이핑이면 그대로
+  await press(pA, '[data-act=solve][data-v=type]'); await pA.waitForSelector('#ta'); await pA.type('#ta', '바깥 누르기 시험');
+  await sleep(1100); // 펜을 쓴 지 1초 지나서(손바닥 거르기 밖)
+  await J(pA, () => window.scrollTo(0, 0)); [x, y] = await mid('.stem'); await touch(x, y); const r4 = await J(pA, y => ({solve: window.__jd.S.solve, ta: !!document.querySelector('#ta'), t: window.__jd.S.card.texts[0], gap: Math.round(document.querySelector('#ta')?.getBoundingClientRect().top - y)}), y);
+  assert(r4.solve === 'recall' && !r4.ta && r4.t === '바깥 누르기 시험', '타이핑 바깥 톡 ' + JSON.stringify(r4));
+  await press(pA, '[data-act=solve][data-v=type]'); const v = await (await pA.waitForSelector('#ta')).evaluate(t => t.value);
+  assert(v === '바깥 누르기 시험', '타이핑 다시 ' + v);
+  await cdp.detach();
+  await press(pA, '[data-act=solve][data-v=recall]'); await go(pA, '#today');
+  return `펜 바로 뒤·넓게 닿음·끌기·도구 단추·판 가장자리${nearIn ? '' : '(카드 밖)'}·마우스는 그대로, 손가락·S펜 톡 → 떠올리기(다음 문항도), 손글씨 1획·친 글 남음`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();

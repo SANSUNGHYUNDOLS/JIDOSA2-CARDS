@@ -8,6 +8,7 @@ import {renderCard, renderEnd, saveSess, cardKey} from './card.js';
 import * as cardM from './card.js';
 import {renderPick} from './pick.js';
 import {renderSettings, VER} from './settings.js';
+import './tapout.js'; // 손글씨 판·타이핑 칸 바깥 톡 → 떠올리기
 
 document.documentElement.dataset.fs = pref.get('fs', 0);
 { const th = pref.get('theme', 'auto'); if (th !== 'auto') document.documentElement.dataset.theme = th; }
