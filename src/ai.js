@@ -1,19 +1,19 @@
 /* AI 채점(선택): 사용자가 설정에 넣은 본인 Gemini API 키로 부른다(개발 규격 3-4장). 단추를 눌렀을 때만 부른다. */
 
 /** 견본 aiGrade 지시문 + segs. */
-export function buildPrompt({stem, label, subq, items, req, n, text}) {
+export function buildPrompt({stem, label, subq, items, req, n, text, sen}) {
   return `너는 산업안전지도사 2차 시험(건설안전) 채점 보조다. 수험생 답을 모범답안 항목과 하나씩 대조한다.
 판정 기준
 - hit: 그 항목의 핵심 내용이 답에 있다. 표현이 달라도 뜻, 수치, 조건이 같으면 hit.
 - part: 일부만 있거나 수치, 단위, 이상·이하·초과·미만 같은 조건이 틀렸다.
 - miss: 답에 없다.
 수치와 단위는 엄격하게 본다. 이 문제는 ${req}개를 쓰면 된다${n ? '(다른 정답 항목도 정답으로 인정)' : ''}.
-
+${sen ? '모범답안 항목은 조문 문장이다. 자기 말로 써도 뜻, 수치, 조건이 같으면 hit. [핵심어]의 말이 빠지거나 틀리면 part. 항목 순서는 따지지 않는다.\n' : ''}
 [문제]
 ${stem}${subq ? '\n' + (label || '') + ' ' + subq : ''}
 
 [모범답안 항목]
-${items.map(it => it.id + ' | ' + it.t).join('\n')}
+${items.map(it => it.id + ' | ' + it.t + (sen && it.b?.length ? ' [핵심어: ' + it.b.join(', ') + ']' : '')).join('\n')}
 
 [수험생 답]
 ${text.slice(0, 4000)}

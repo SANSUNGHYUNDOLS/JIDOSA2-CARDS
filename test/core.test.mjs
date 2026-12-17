@@ -443,3 +443,47 @@ test('지도(2026-12-17): 문항 파일의 skel로 가지 나무, 가지 아래 
   assert.deepEqual(C.mapMark(r(1440, ['2026-12-15', '2026-12-16'])), {nd: 2, b: 'tmr'});
   assert.deepEqual(C.mapMark(r(4320, ['2026-12-14', '2026-12-15', '2026-12-17'])), {nd: 3, b: 'later'});
 });
+
+test('빈칸 문항 문장으로 풀기(2026-12-17): 문제 글·줄 정답·자동 규칙·설정', () => {
+  const B = QS.filter(C.isBlank);
+  assert.equal(B.length, QS.filter(q => q.qtype === '단답형(빈칸)').length);
+  assert.ok(B.length >= 60);
+  for (const q of B) {
+    const n = q.passage.length, st = C.stemOf(q, C.SEN), L = C.senLines(q), m = C.subModel(q, 0, C.SEN);
+    assert.match(st, new RegExp((/순서/.test(st) ? n + '단계로' : n + '가지') + ' 쓰시오\\.'), q.no + ' ' + st);
+    assert.doesNotMatch(st, /\(\s*\)|들어갈/, q.no);
+    assert.equal(L.length, n, q.no);
+    const blanks = q.passage.join('\n').match(/\(\s*[ㄱ-ㅎ]\s*\)/g) || [];
+    assert.equal(L.reduce((a, x) => a + x.b.length, 0), blanks.length, q.no + ' 빈칸 수');
+    for (const x of L) {
+      assert.doesNotMatch(x.t, /\(\s*[ㄱ-ㅎ]\s*\)|undefined|null|^○/, q.no);
+      assert.equal(x.parts.map(p => p[0]).join(''), x.t);
+    }
+    assert.equal(m.sen, true); assert.equal(m.req, n); assert.equal(m.rel.length, n); assert.equal(m.n, 0);
+    assert.deepEqual(m.rel.map(it => it.t), C.fillPassage(q).map(t => t.replace(/^\s*○\s*/, '')), q.no);
+    // 빈칸 풀기는 그대로
+    assert.equal(C.stemOf(q, null), q.stem); assert.notEqual(C.subModel(q, 0, null).sen, true);
+    const h = C.senHints(q); assert.equal(h.heads.length, n); assert.ok(h.words.length >= 1, q.no);
+  }
+  // 같은 글자 빈칸이 두 번 나오는 문항도 채움
+  const q558 = Q('A-온열-규-558-01'); assert.ok(C.senLines(q558).every(x => x.b.length >= 1));
+  // 순서 문항
+  assert.match(C.stemOf(Q('S-제도-칙-37-02'), C.SEN), /순서를 3단계로 쓰시오\.$/);
+  // 공통 문항·다른 문항은 문장 풀기가 없음
+  assert.equal(C.isSen(qA, C.SEN), false); assert.equal(C.stemOf(qA, C.SEN), qA.stem);
+  // 자동: 빈칸으로 다 맞힌 날(체크·AI 기록)이 오늘 전에 있으면
+  const today = '2026-12-18';
+  assert.equal(C.senAuto('auto', null, today), false);
+  assert.equal(C.senAuto('auto', {hist: [{d: '2026-12-17', mode: '', got: 5, need: 5}]}, today), true);
+  assert.equal(C.senAuto('auto', {hist: [{d: '2026-12-18', mode: '', got: 5, need: 5}]}, today), false); // 같은 날은 다음 회독부터
+  assert.equal(C.senAuto('auto', {hist: [{d: '2026-12-17', mode: '', got: 4, need: 5}]}, today), false);
+  assert.equal(C.senAuto('auto', {hist: [{d: '2026-12-17', mode: ''}]}, today), false); // 체크 안 한 날은 모름
+  assert.equal(C.senAuto('auto', {hist: [{d: '2026-12-17', mode: '문장', got: 5, need: 5}]}, today), false);
+  assert.equal(C.senAuto('sen', null, today), true);
+  assert.equal(C.senAuto('blank', {hist: [{d: '2026-12-17', mode: '', got: 5, need: 5}]}, today), false);
+  // 설정
+  assert.equal(set0().blankMode, 'auto'); assert.equal(set0({blankMode: 'sen'}).blankMode, 'sen'); assert.equal(set0({blankMode: 'x'}).blankMode, 'auto');
+  // 기록은 같은 문항 하나: 문장으로 푼 날은 hist mode '문장'
+  const qb = B[0], r = C.applyPick(null, 1440, {q: qb, now: T('2026-12-18T10:00'), set: set0(), ck: C.checkTally(qb, C.SEN, {}, {0: true}), mode: C.SEN});
+  assert.equal(r.hist.at(-1).mode, '문장'); assert.equal(r.hist.at(-1).need, qb.passage.length); assert.equal(r.reps, 1);
+});

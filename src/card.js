@@ -51,7 +51,9 @@ export function nextCard() {
 function openCard(key) {
   const q = qOf(key), rec = st.recs[key];
   // 공통 문항: 처음에는 문제 글의 형(stem_src)으로, 그다음부터는 지난번과 다른 형으로 번갈아 낸다
-  const mode = C.isCommon(q) ? (rec?.mode === '규칙형' ? '지침형' : rec?.mode === '지침형' ? '규칙형' : q.stem_src === '지침형' ? '지침형' : '규칙형') : null;
+  // 빈칸 문항: 설정 '빈칸 문항'(기본 자동: 빈칸을 다 맞힌 날 다음 회독부터 문장으로, 2026-12-17)
+  const mode = C.isCommon(q) ? (rec?.mode === '규칙형' ? '지침형' : rec?.mode === '지침형' ? '규칙형' : q.stem_src === '지침형' ? '지침형' : '규칙형')
+    : C.isBlank(q) && C.senAuto(S.set.blankMode, rec, today()) ? C.SEN : null;
   S.card = {key, mode, si: 0, revealed: false, hint: 0, hintUsed: false, writing: S.solve === 'type', texts: {}, marks: {}, keep: {}, segsOk: {},
     checks: {}, ck: {}, ai: {}, aiMsg: '', aiWrong: [], aiBusy: false, aiUsed: false, peek: {}, subDone: [], openedAt: now(), focusTa: true};
   saveSess();
@@ -89,9 +91,20 @@ function stepHtml(c, q, m) {
 const firstOf = m => m.rel.slice(0, m.req).map(it => { const b = /^([ㄱ-ㅎ]):\s*(.*)$/.exec(it.t); return b ? b[1] + ' ' + b[2].slice(0, 1) + '…' : it.t.slice(0, 2) + '…'; }).join(' · ');
 /** 원래 힌트(문항 파일): 지금 물음(공통 문항은 지금 형) 몫만. */
 const origHint = (c, q, m) => ({m: C.mnemOf(q, c.si, c.mode), k: C.kwordOf(q, c.si, c.mode), f: firstOf(m)});
+/** 힌트 고치기·항목 메모가 쓰는 형: 문장 풀기여도 빈칸 문항 그대로(두문자·핵심어·첫 글자와 항목 메모는 빈칸 항목에 붙는다). */
+const hmode = (c, q) => C.isSen(q, c.mode) ? null : c.mode;
+/** 문장 풀기 힌트: 1 내 키워드·두문자, 2 줄마다 첫머리, 3 빈칸이던 말. */
+function senHintHtml(c, q) {
+  const L = [], kw = C.noteSub(st.notes[c.key], c.si).kw, h = myHint(c, q), om = C.mnemOf(q, c.si, null), sh = C.senHints(q);
+  if (c.hint >= 1) { if (kw.length) L.push(['내 키워드', esc(kw.join(' · '))]); L.push(['두문자', esc(h.m || om || '이 문항은 두문자가 없어요'), h.m]); }
+  if (c.hint >= 2) L.push(['줄 첫머리', '<ol class="shd">' + sh.heads.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>', false, true]);
+  if (c.hint >= 3) L.push(['빈칸이던 말', '<span class="shx">' + esc(sh.words.join(' · ') || '없음') + '</span>', false, true]);
+  return '<div class="hint">' + L.map(([a, b, mine, blk]) => blk ? `<div class="shw"><b>${a}</b>${b}</div>` : `<p><b>${a}${mine ? '<i class="mine">고침</i>' : ''}</b>${b}</p>`).join('') + '<p class="hed"><button class="lnk" data-act="hintEdit">힌트 고치기</button></p></div>';
+}
 /** 내가 고친 힌트 {m 두문자, k 핵심어, f 첫 글자}. 고친 칸만 있다. */
 const myHint = (c, q) => st.notes[c.key]?.hints?.[C.hintKey(q, c.si, c.mode)] || {};
 function hintHtml(c, q, m) {
+  if (C.isSen(q, c.mode)) return senHintHtml(c, q);
   const L = [], kw = C.noteSub(st.notes[c.key], c.si).kw, h = myHint(c, q), o = origHint(c, q, m);
   if (c.hint >= 1) { if (kw.length) L.push(['내 키워드', kw.join(' · ')]); L.push(['두문자', h.m || o.m || (q.mnem ? '이 물음은 두문자가 없어요' : '이 문항은 두문자가 없어요'), h.m]); }
   if (c.hint >= 2) L.push(['핵심어', h.k || o.k || '없음', h.k]);
@@ -132,7 +145,8 @@ function itemHtml(c, it, inert, note) {
   const a = c.ai[it.id];
   const aiTxt = a ? (a.s === 'hit' ? 'AI: 썼음' : a.s === 'part' ? 'AI: 일부' : 'AI: 빠짐') + (a.why ? ' · ' + a.why : '') : '';
   const im = note?.items?.[C.imKey(it)];
-  const body = `<span class="ck" aria-hidden="true"></span><span class="tx">${hl(it.t, note?.kw)}${it.numd ? ' <b class="numd">수치 다름</b>' : ''}${it.r ? ' <small>' + esc(it.r) + '</small>' : ''}${it.o ? '<em class="oth"><b>' + esc(it.ol) + '</b>' + esc(it.o) + '</em>' : ''}${it.n ? '<em>' + esc(it.n) + '</em>' : ''}${a ? `<em class="ai ${a.s}">${esc(aiTxt)}</em>` : ''}${im ? '<em class="im">메모: ' + esc(im) + '</em>' : ''}</span>`;
+  const tx = it.parts ? it.parts.map(([t, f]) => f ? '<b class="fl">' + hl(t, note?.kw) + '</b>' : hl(t, note?.kw)).join('') : hl(it.t, note?.kw);
+  const body = `<span class="ck" aria-hidden="true"></span><span class="tx">${tx}${it.numd ? ' <b class="numd">수치 다름</b>' : ''}${it.r ? ' <small>' + esc(it.r) + '</small>' : ''}${it.o ? '<em class="oth"><b>' + esc(it.ol) + '</b>' + esc(it.o) + '</em>' : ''}${it.n ? '<em>' + esc(it.n) + '</em>' : ''}${a ? `<em class="ai ${a.s}">${esc(aiTxt)}</em>` : ''}${im ? '<em class="im">메모: ' + esc(im) + '</em>' : ''}</span>`;
   const on = c.checks[it.id] ? ' on' : '';
   return inert ? `<div class="it${on}">${body}</div>` : `<button class="it${on}" data-act="item" data-id="${esc(it.id)}" aria-pressed="${!!c.checks[it.id]}">${body}</button>`;
 }
@@ -141,7 +155,7 @@ function ansHtml(c, q, m, note) {
   let h = `<section class="ans" id="ans"><div class="ah"><b>정답</b><span id="cnt">${ansHead(c, m)}</span></div>`;
   if (q.formula && c.mode) { const f = q.formula.find(x => x[0] === c.mode); if (f) h += `<p class="fm">${esc(c.mode)} 답안 = ${esc(f[1])}</p>`; }
   if (c.aiUsed && (c.aiMsg || c.aiWrong.length)) h += `<div class="aib">${c.aiFell ? '<p class="aifell">기본 모델 한도를 넘어 ' + esc(c.aiFell) + '로 채점했어요.</p>' : ''}${c.aiMsg ? '<p><b>AI 총평</b> ' + esc(c.aiMsg) + '</p>' : ''}${c.aiWrong.length ? '<p><b>틀렸거나 정답에 없는 내용</b></p><ul>' + c.aiWrong.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : ''}</div>`;
-  h += '<p class="tap">기억한 항목을 누르면 놓친 항목이 쌓여요. 안 눌러도 돼요.</p>';
+  h += m.sen ? '<p class="tap">굵은 글씨가 빈칸이던 말이에요. 기억한 줄을 누르면 놓친 줄이 쌓여요. 안 눌러도 돼요.</p>' : '<p class="tap">기억한 항목을 누르면 놓친 항목이 쌓여요. 안 눌러도 돼요.</p>';
   for (const g of m.groups) {
     if (!g.items.length && !g.none) continue;
     const list = g.items.map(it => itemHtml(c, it, g.dim, note)).join('') + (g.none ? '<p class="none">' + esc(g.none) + '</p>' : '');
@@ -205,8 +219,9 @@ export function renderCard() {
     <p class="where">${chName(q.ch.n)} ${esc(q.ch.title)} · ${esc(q.no)}</p>
     <div class="solve"><div class="seg s3" role="group" aria-label="풀이 방식">${SOLVES.map(([k, t]) => `<button data-act="solve" data-v="${k}" class="${S.solve === k ? 'on' : ''}" aria-pressed="${S.solve === k}">${t}</button>`).join('')}</div></div>
     ${C.isCommon(q) ? `<div class="seg" role="group" aria-label="출제 출처">${['규칙형', '지침형'].map(x => `<button data-act="mode" data-mode="${x}" class="${c.mode === x ? 'on' : ''}" aria-pressed="${c.mode === x}">${x} 문제</button>`).join('')}</div>` : ''}
+    ${C.isBlank(q) ? `<div class="seg" role="group" aria-label="빈칸 문항 풀이">${[['', '빈칸으로'], [C.SEN, '문장으로']].map(([v, t]) => { const on = (c.mode || '') === v; return `<button data-act="bmode" data-v="${v}" class="${on ? 'on' : ''}" aria-pressed="${on}">${t} 풀기</button>`; }).join('')}</div>` : ''}
     <h1 class="stem">${esc(C.stemOf(q, c.mode))}</h1>
-    ${q.passage ? passageHtml(c, q) : ''}
+    ${C.isSen(q, c.mode) ? `<p class="sent"><b>주제</b>${esc(q.topic || '')}<small>지문 없이 줄마다 문장으로 써 보세요.</small></p>` : q.passage ? passageHtml(c, q) : ''}
     ${q.subs.length > 1 ? stepHtml(c, q, m) : ''}
     ${c.hint ? hintHtml(c, q, m) : ''}
     ${c.writing && !c.revealed ? writeHtml(c) : ''}
@@ -291,6 +306,12 @@ ACT.mode = b => {
   c.mode = b.dataset.mode; c.checks = {}; c.ck = {}; c.ai = {}; c.marks = {}; c.keep = {}; c.segsOk = {}; delete c.first;
   if (back) { c.si = 0; c.subDone = []; c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = []; }
   renderCard(); if (back) toast('물음 1부터 ' + c.mode + '으로 다시 풀어요.');
+};
+/** 빈칸 문항 [빈칸으로|문장으로] 풀기: 그 자리에서 바꾼다(체크·AI 채점·표시는 새로). 기록은 같은 문항 하나. */
+ACT.bmode = b => {
+  const c = S.card; keepText(); const v = b.dataset.v === C.SEN ? C.SEN : null; if ((c.mode || null) === v) return;
+  c.mode = v; c.checks = {}; c.ck = {}; c.ai = {}; c.marks = {}; c.keep = {}; c.segsOk = {}; c.peek = {}; c.aiMsg = ''; c.aiWrong = []; delete c.first;
+  renderCard();
 };
 ACT.solve = b => { // 카드 밖(오늘 화면 등)에서 바꾸면 지금 화면에 머문다
   keepText(); S.solve = b.dataset.v; pref.set('solve', S.solve); if (S.card) S.card.writing = S.solve === 'type';
@@ -455,7 +476,7 @@ async function aiGrade() {
   const text = c.texts[c.si] || '';
   if (!text.trim()) { c.aiMsg = '먼저 답을 써 주세요.'; renderCard(); return; }
   const m = C.subModel(q, c.si, c.mode);
-  const prompt = buildPrompt({stem: C.stemOf(q, c.mode), label: m.label, subq: q.subs.length > 1 || m.q ? m.q : '', items: m.rel, req: m.req, n: m.n, text});
+  const prompt = buildPrompt({stem: C.stemOf(q, c.mode), label: m.label, subq: q.subs.length > 1 || m.q ? m.q : '', items: m.rel, req: m.req, n: m.n, text, sen: !!m.sen});
   c.aiBusy = true; c.aiFell = ''; c.aiMsg = 'AI가 채점하는 중이에요.'; renderCard();
   try {
     const {res, used, fell} = await gradeAiAuto({key: S.set.aiKey, model: S.set.aiModel, fallback: S.set.aiFallback, prompt});
@@ -487,12 +508,12 @@ export function askText(q, c) {
   return (my ? '산업안전지도사 2차(건설안전) 공부 중이야. 아래 문제의 모범답안과 내 답을 견줘서 빠지거나 틀린 내용을 짚어 주고, 헷갈리기 쉬운 점과 외우기 쉬운 방법도 알려 줘.'
     : '산업안전지도사 2차(건설안전) 공부 중이야. 아래 문제와 모범답안의 핵심을 쉽게 풀어 주고, 헷갈리기 쉬운 점과 외우기 쉬운 방법을 알려 줘.')
     + (m.n ? '\n이 문제는 ' + m.req + '가지만 쓰면 돼.' : '')
-    + '\n\n[문제]\n' + C.stemOf(q, c.mode) + sub + psgText(q)
+    + '\n\n[문제]\n' + C.stemOf(q, c.mode) + sub + psgText(q, c)
     + '\n\n[모범답안]\n' + m.rel.map(it => '- ' + it.t).join('\n')
     + (my ? '\n\n[내 답]\n' + my : '');
 }
 /** 빈칸 문항이면 정답으로 채운 지문(모범답안 'ㄱ: …'만으로는 문장을 알 수 없음). */
-const psgText = q => { const p = C.fillPassage(q); return p.length ? '\n\n[지문(빈칸을 채운 것)]\n' + p.join('\n') : ''; };
+const psgText = (q, c) => { if (C.isSen(q, c.mode)) return ''; const p = C.fillPassage(q); return p.length ? '\n\n[지문(빈칸을 채운 것)]\n' + p.join('\n') : ''; };
 /** 그림으로 설명 요청(사용자 2026-12-17 21:47 KST, 제작 지시 21:51): 지금 물음의 모범답안을 그림으로 풀어 달라는 글. */
 export function drawText(q, c) {
   const m = C.subModel(q, c.si, c.mode);
@@ -502,7 +523,7 @@ export function drawText(q, c) {
     + '\n- 그림 속 글자는 한국어로, 모범답안의 용어와 수치를 그대로 쓰고 짧은 이름표로만 넣어 줘. 긴 문장은 넣지 마.'
     + '\n- 모범답안에 없는 수치나 내용은 지어내지 마.'
     + '\n- 그림 아래에 그림의 각 부분이 모범답안의 어느 항목인지 짧게 설명해 줘.'
-    + '\n\n[문제]\n' + C.stemOf(q, c.mode) + sub + psgText(q)
+    + '\n\n[문제]\n' + C.stemOf(q, c.mode) + sub + psgText(q, c)
     + '\n\n[모범답안]\n' + m.rel.map(it => '- ' + it.t).join('\n');
 }
 const GEM = 'https://gemini.google.com/app';
@@ -561,7 +582,7 @@ ACT.schSave = () => {
 };
 
 /* ---------- 내 메모: 메모가 있으면 보기 화면, '수정'으로 입력 화면(그림 넣기·빼기). 2026-12-14 사용자 요청 ---------- */
-const memoItemsOf = (c, q) => C.subModel(q, c.si, c.mode).groups.flatMap(g => g.items);
+const memoItemsOf = (c, q) => C.subModel(q, c.si, hmode(c, q)).groups.flatMap(g => g.items);
 function memoViewHtml(c, q, n, msg) {
   const s = C.noteSub(n, c.si), its = memoItemsOf(c, q).filter(it => n.items?.[C.imKey(it)]);
   const oth = (q.subs || []).length > 1 ? C.noteSubsWith(n, q.subs.length).filter(i => i !== c.si) : [];
@@ -696,9 +717,9 @@ document.addEventListener('paste', e => {
 /* ---------- 힌트 고치기: 물음마다(공통 문항은 형마다) 두문자·핵심어·첫 글자를 내 말로 ---------- */
 const HF = [['hm', 'm', '두문자'], ['hk', 'k', '핵심어'], ['hf', 'f', '첫 글자']];
 ACT.hintEdit = () => {
-  const c = S.card, q = qOf(c.key), m = C.subModel(q, c.si, c.mode), h = myHint(c, q), o = origHint(c, q, m);
+  const c = S.card, q = qOf(c.key), m = C.subModel(q, c.si, hmode(c, q)), h = myHint(c, q), o = origHint(c, q, m);
   keepText();
-  openSheet('hint', `<h2>힌트 고치기</h2><p class="hint2">${esc(q.no)} · ${esc(m.label || '물음 ' + (c.si + 1))}${C.isCommon(q) ? ' · ' + esc(c.mode) + ' 문제' : ''}. 외우기 편한 말로 고치면 이 물음에서 다음부터 내 것이 나와요. 칸을 비우면 원래 것을 보여요.</p>
+  openSheet('hint', `<h2>힌트 고치기</h2><p class="hint2">${esc(q.no)} · ${esc(m.label || '물음 ' + (c.si + 1))}${C.isCommon(q) ? ' · ' + esc(c.mode) + ' 문제' : ''}. 외우기 편한 말로 고치면 이 물음에서 다음부터 내 것이 나와요. 칸을 비우면 원래 것을 보여요.</p>${C.isSen(q, c.mode) ? '<p class="hint2">문장으로 풀 때는 두문자만 쓰고, 줄 첫머리와 빈칸이던 말은 저절로 보여요. 핵심어·첫 글자는 빈칸으로 풀 때 보여요.</p>' : ''}
     ${HF.map(([id, k, t]) => `<label for="${id}">${t}${h[k] ? ' · 고침' : ''}</label><textarea id="${id}" rows="2" maxlength="500">${esc(h[k] || o[k])}</textarea><p class="hint2">원래: ${esc(o[k] || '없음')}</p>`).join('')}
     <div class="row" style="margin-top:16px"><button class="sec" data-act="hintReset" style="flex:1"${h.m || h.k || h.f ? '' : ' disabled'}>원래대로</button><button class="sec" data-act="sheetClose" style="flex:1">닫기</button><button class="pri" data-act="hintSave" style="flex:1">저장</button></div>`);
 };
@@ -709,7 +730,7 @@ function hintPut(v) { // v = 고친 칸만 {m, k, f}. 비었으면 이 물음은
 }
 ACT.hintSave = () => {
   if (!ready()) return;
-  const c = S.card, q = qOf(c.key), o = origHint(c, q, C.subModel(q, c.si, c.mode)), v = {};
+  const c = S.card, q = qOf(c.key), o = origHint(c, q, C.subModel(q, c.si, hmode(c, q))), v = {};
   for (const [id, k] of HF) { const x = ($('#' + id)?.value || '').replace(/\s+/g, ' ').trim().slice(0, 500); if (x && x !== o[k]) v[k] = x; }
   hintPut(v); closeSheet(); toast(Object.keys(v).length ? '힌트를 고쳤어요. 이 물음에서 다음부터 내 것이 나와요.' : '원래 힌트를 보여요.'); renderCard();
 };

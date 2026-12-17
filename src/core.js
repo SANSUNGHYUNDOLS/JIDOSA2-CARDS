@@ -2,7 +2,8 @@
 
 export const DEF = {
   examDate: '2027-06-05', newPerDay: 10, dayStart: 4, aheadMin: 20,
-  aiKey: '', aiModel: 'gemini-3.8-flash', aiFallback: 'gemini-3.5-flash-lite', lastBackupAt: 0
+  aiKey: '', aiModel: 'gemini-3.8-flash', aiFallback: 'gemini-3.5-flash-lite', lastBackupAt: 0,
+  blankMode: 'auto' // 빈칸 문항: auto(빈칸을 다 맞힌 다음 회독부터 문장) · blank(항상 빈칸) · sen(항상 문장), 2026-12-17
 };
 const num = (v, d, lo, hi) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
 
@@ -15,7 +16,8 @@ export function normSettings(s) {
     dayStart: Math.round(num(s.dayStart, 4, 0, 23)), aheadMin: Math.round(num(s.aheadMin, 20, 0, 60)),
     aiKey: typeof s.aiKey === 'string' ? s.aiKey : '', aiModel: (typeof s.aiModel === 'string' && s.aiModel.trim()) || DEF.aiModel,
     aiFallback: typeof s.aiFallback === 'string' ? s.aiFallback.trim() : DEF.aiFallback,
-    lastBackupAt: Number(s.lastBackupAt) || 0
+    lastBackupAt: Number(s.lastBackupAt) || 0,
+    blankMode: ['auto', 'blank', 'sen'].includes(s.blankMode) ? s.blankMode : DEF.blankMode
   };
 }
 
@@ -67,7 +69,7 @@ export const isCommon = q => q.kind === '공통';
 export const otherMode = m => m === '지침형' ? '규칙형' : '지침형';
 /** 공통 문항을 반대 형(stem_src가 아닌 형)으로 내는가. */
 export const isAlt = (q, mode) => isCommon(q) && !!mode && !!q.stem_src && mode !== q.stem_src;
-export const stemOf = (q, mode) => (isAlt(q, mode) && q.alt) ? q.alt : q.stem;
+export const stemOf = (q, mode) => isSen(q, mode) ? senStem(q) : (isAlt(q, mode) && q.alt) ? q.alt : q.stem;
 /**
  * 핵심어 힌트를 물음마다 나눈다. basic.json의 key 글은 물음이 여럿이면 '물음1 … / 물음2 …'(사이는 ' / ' 또는 ' · ')로 적혀 있다.
  * 공통 문항은 다른 형의 조각([규]·'규칙 ' 또는 [지]·'지침 '으로 시작)을 뺀다.
@@ -113,6 +115,11 @@ export const subQ = (q, si, mode) => { const s = q.subs[si]; return (isAlt(q, mo
 export function subModel(q, si, mode) {
   const s = q.subs[si], groups = [];
   let rel, req;
+  if (isSen(q, mode)) { // 빈칸 문항을 문장으로: 지문 줄마다 한 항목(빈칸을 채운 글, 빈칸 자리는 parts로 굵게)
+    const L = senLines(q).map((x, k) => ({id: si + '-l-' + k, t: x.t, parts: x.parts, b: x.b, r: ''}));
+    groups.push({tag: 'ans', title: '정답', items: L});
+    return {label: s.label, q: '', groups, rel: L, req: L.length, n: 0, sen: true};
+  }
   if (s.common) {
     const side = mode === '지침형' ? 'ji' : 'kyu', other = side === 'ji' ? 'kyu' : 'ji';
     const mk = (arr, g) => (arr || []).map((a, k) => ({id: si + '-' + g + '-' + k, t: a.t, r: a.r, n: a.n || ''}));
@@ -270,11 +277,62 @@ function markDay(r, rec0, today, p) {
 /** 지금 보는 문항이 몇 회독째인지: 오늘 이미 공부했으면 공부한 날 수, 아니면 하나 더(새 문항은 1). */
 export function roundNow(rec, today) { const D = daysOf(rec); return D.ld === today ? D.nd : D.nd + 1; }
 /** 빈칸 지문을 정답으로 채운 줄(제미나이에게 보낼 글). 빈칸 문항이 아니면 []. */
+/** 빈칸 정답 {ㄱ: '답', …}(정답 항목 'ㄱ: 답'에서). */
+export function blankAns(q) {
+  const ans = {};
+  for (const a of q?.subs?.[0]?.answer || []) { const m = /^([ㄱ-ㅎ])\s*:\s*(.*)$/.exec(a.t); if (m) ans[m[1]] = m[2]; }
+  return ans;
+}
 export function fillPassage(q) {
   if (!Array.isArray(q?.passage)) return [];
-  const ans = {};
-  for (const a of q.subs?.[0]?.answer || []) { const m = /^([ㄱ-ㅎ])\s*:\s*(.*)$/.exec(a.t); if (m) ans[m[1]] = m[2]; }
+  const ans = blankAns(q);
   return q.passage.map(line => line.replace(/\(\s*([ㄱ-ㅎ])\s*\)/g, (x, L) => ans[L] != null ? ans[L] : x));
+}
+
+/* ---------- 빈칸 문항 '문장으로 풀기'(사용자 2026-12-17 22:58 KST 제작 지시) ----------
+ * 빈칸만 외우면 같은 조문이 나열·논술형으로 나올 때 문장을 못 쓸 수 있어, 지문을 가리고 주제와 줄 수만 보고 문장으로 쓴다.
+ * mode 값 '문장'으로 나타낸다(빈칸 문항은 공통 문항이 아니라 규칙형·지침형 mode를 쓰지 않음). 기록은 같은 문항 하나(hist mode '문장'). */
+export const SEN = '문장';
+export const isBlank = q => !!q && q.qtype === '단답형(빈칸)' && Array.isArray(q.passage) && q.passage.length > 0;
+export const isSen = (q, mode) => mode === SEN && isBlank(q);
+/** 지문 줄마다 빈칸을 채운 글 t, 조각 parts [[글, 빈칸 자리였나]], 채운 말 b. 줄 앞 '○ '는 뺀다(①·가.·1.은 둠). */
+export function senLines(q) {
+  if (!isBlank(q)) return [];
+  const ans = blankAns(q);
+  return q.passage.map(line => {
+    const src = String(line).replace(/^\s*○\s*/, ''), parts = [], b = [], re = /\(\s*([ㄱ-ㅎ])\s*\)/g;
+    let pos = 0, m;
+    while ((m = re.exec(src))) {
+      if (m.index > pos) parts.push([src.slice(pos, m.index), false]);
+      const v = ans[m[1]];
+      if (v != null) { parts.push([v, true]); b.push(v); } else parts.push([m[0], false]);
+      pos = re.lastIndex;
+    }
+    if (pos < src.length) parts.push([src.slice(pos), false]);
+    return {t: parts.map(x => x[0]).join(''), parts, b};
+  });
+}
+/** 문장 풀기 문제 글: '…에 관한 내용이다. ( )에 들어갈 알맞은 말을 쓰시오.' → '…에 관한 내용을 N가지 쓰시오.'(순서는 'N단계로'). */
+export function senStem(q) {
+  const n = (q.passage || []).length, s = String(q.stem || '');
+  const m = /(\S+)이다\.\s*\(\s*\)\s*에\s*들어갈[^.]*?쓰시오\.\s*/.exec(s);
+  if (!m) return (q.topic ? q.topic + '에 관한 내용을 ' : '내용을 ') + n + '가지 쓰시오.';
+  const w = m[1], c = w.charCodeAt(w.length - 1), jong = c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0;
+  const rest = s.slice(m.index + m[0].length).trim();
+  return s.slice(0, m.index) + w + (jong ? '을 ' : '를 ') + n + (/순서$/.test(w) ? '단계로' : '가지') + ' 쓰시오.' + (rest ? ' ' + rest : '');
+}
+/** 빈칸 문항을 문장으로 낼까. pref: 'sen' 항상 · 'blank' 안 함 · 'auto' 빈칸으로 다 맞힌 날(체크·AI 채점 기록)이 오늘 전에 있으면(다음 회독부터). */
+export function senAuto(pref, rec, today) {
+  if (pref === 'sen') return true;
+  if (pref === 'blank') return false;
+  return (rec?.hist || []).some(h => h && h.mode !== SEN && h.need > 0 && h.got >= h.need && h.d && h.d < today);
+}
+/** 문장 풀기 힌트: 줄마다 첫머리(머리표와 낱말 둘), 빈칸이던 말(줄 순서, 겹치면 한 번). */
+export function senHints(q) {
+  const L = senLines(q), seen = new Set(), words = [];
+  for (const x of L) for (const w of x.b) if (!seen.has(w)) { seen.add(w); words.push(w); }
+  const heads = L.map(x => { const w = x.t.split(/\s+/).filter(Boolean), k = /^([①-⑳]|[가-힣]\.|\d+\.)$/.test(w[0] || '') ? 3 : 2; return w.slice(0, k).join(' ') + (w.length > k ? '…' : ''); });
+  return {heads, words};
 }
 /** 골라 보기 'N회독 남은 문항'(사용자 2026-12-17 19:10 KST)의 자동 회독: 가장 적은 회독 수 + 1(ROUNDS까지). */
 export function roundAuto(qs, recs) {

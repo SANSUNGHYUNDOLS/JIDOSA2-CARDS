@@ -30,7 +30,8 @@ export function renderSettings() {
     ${fr('시험일', '공고가 나면 고쳐 주세요', `<input type="date" data-chg="set" data-k="examDate" value="${esc(s.examDate)}" aria-label="시험일">`)}
     ${fr('하루 새 문항 수', '', numIn('newPerDay', s.newPerDay, 0, 100))}
     ${fr('하루가 바뀌는 시각(시)', '밤 12시를 넘겨 공부해도 그날로 셈', numIn('dayStart', s.dayStart, 0, 23))}
-    ${fr('앞당겨 낼 시간(분)', '이 안에 돌아올 문항은 기다리지 않고 냄', numIn('aheadMin', s.aheadMin, 0, 60))}</section>
+    ${fr('앞당겨 낼 시간(분)', '이 안에 돌아올 문항은 기다리지 않고 냄', numIn('aheadMin', s.aheadMin, 0, 60))}
+    ${fr('빈칸 문항', '자동: 빈칸을 다 맞힌 날 다음 회독부터 지문 없이 문장으로. 카드에서 그때그때 바꿀 수 있어요', `<div class="seg s3" style="margin:0">${[['auto', '자동'], ['blank', '항상 빈칸'], ['sen', '항상 문장']].map(([k, t]) => `<button data-act="blankMode" data-v="${k}" class="${s.blankMode === k ? 'on' : ''}" aria-pressed="${s.blankMode === k}">${t}</button>`).join('')}</div>`).replace('class="fr"', 'class="fr w"')}</section>
   <section class="setg"><h2>화면(이 기기)</h2>
     ${fr('글자 크기', '', `<div class="seg s3" style="margin:0">${['작게', '보통', '크게'].map((t, i) => `<button data-act="fsSet" data-v="${i}" class="${fs === i ? 'on' : ''}">${t}</button>`).join('')}</div>`).replace('class="fr"', 'class="fr w"')}
     ${fr('밝기', '', `<div class="seg s3" style="margin:0">${[['auto', '기기 따름'], ['light', '밝게'], ['dark', '어둡게']].map(([k, t]) => `<button data-act="theme" data-v="${k}" class="${th === k ? 'on' : ''}">${t}</button>`).join('')}</div>`).replace('class="fr"', 'class="fr w"')}
@@ -58,6 +59,7 @@ CHG.set = el => {
 };
 CHG.aiKey = el => { if (!saveSet({aiKey: el.value.trim()})) return; toast(el.value.trim() ? 'API 키를 저장했어요.' : 'API 키를 지웠어요.', 2000); renderSettings(); };
 ACT.aiShow = () => { const i = $('#aikey'); if (i) i.type = i.type === 'password' ? 'text' : 'password'; };
+ACT.blankMode = b => { if (!saveSet({blankMode: b.dataset.v})) return; toast({auto: '빈칸을 다 맞힌 문항은 다음 회독부터 문장으로 나와요.', blank: '빈칸 문항은 늘 빈칸으로 나와요.', sen: '빈칸 문항은 늘 문장으로 나와요.'}[b.dataset.v] || '바꿨어요.', 2500); renderSettings(); };
 ACT.aiDel = () => ask('API 키 지우기', '<p>Gemini API 키를 지울까요? AI 채점 단추가 사라져요.</p>', '지우기', () => { saveSet({aiKey: ''}); renderSettings(); });
 ACT.fsSet = b => { document.documentElement.dataset.fs = b.dataset.v; pref.set('fs', +b.dataset.v); renderSettings(); };
 ACT.theme = b => { const v = b.dataset.v; pref.set('theme', v); if (v === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; renderSettings(); };

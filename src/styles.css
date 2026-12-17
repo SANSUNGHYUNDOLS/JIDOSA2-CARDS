@@ -451,3 +451,11 @@ body.mapon{overflow:hidden;overscroll-behavior:none}
 .mmsg{padding-top:12px}
 @media(max-width:600px){.mhead h1{font-size:18px}#mlegend{display:none}.mapv .t-r{max-width:150px}.mapv .t-h{max-width:176px}.mapv .t-g{max-width:184px}.mapv .t-c{max-width:196px}.mapv .t-s{max-width:170px}.mapv .t-q{max-width:236px}.mapv .t-x{max-width:220px}.mtb{padding:0 9px;font-size:14px}}
 @media(prefers-reduced-motion:reduce){.mapv .n.new{animation:none}}
+/* 빈칸 문항 '문장으로 풀기'(2026-12-17): 지문 대신 주제 줄, 정답 줄의 빈칸이던 말은 굵게 밑줄 */
+.sent{background:var(--panel);border-radius:14px;padding:10px 16px;margin:0 0 14px;line-height:1.7}
+.sent b{display:inline-block;font-size:.8125rem;color:var(--t);margin-right:8px}
+.sent small{display:block;color:var(--mute);font-size:.8125rem}
+.it .fl{font-weight:800;text-decoration:underline;text-decoration-color:var(--com);text-decoration-thickness:2px;text-underline-offset:3px}
+.hint .shw{margin:6px 0}.hint .shw b{display:block;font-size:.8125rem;color:var(--t)}
+.hint .shd{margin:4px 0 0;padding-left:1.7em}.hint .shd li{margin:2px 0}
+.hint .shx{display:block;margin-top:2px}

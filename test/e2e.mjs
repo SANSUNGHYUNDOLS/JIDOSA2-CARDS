@@ -1192,6 +1192,100 @@ await step('25. 메모 자리: 카드 위 [나가기][지도][⋯][가](메모 �
   return `카드 위 ${hd}, 남은 물음 ${b1}, 마지막 물음 ${rt.acts}(한 줄), 폭 360 넘침 없음, M 키`;
 });
 
+await step('26. 빈칸 문항 문장으로 풀기: 설정(자동·항상 빈칸·항상 문장), 빈칸 문항 모두 지문 없이 주제·N가지·정답 N줄(빈칸 자리 굵게), 카드 [빈칸으로|문장으로 풀기], 힌트 두문자·줄 첫머리·빈칸이던 말, 체크·기억함, AI 채점 줄 단위, 기록 하나(문장 표시), 자동(다 맞힌 다음 날부터), 폭 360·1280', async () => {
+  await pA.setViewport({width: 360, height: 740});
+  await go(pA, '#settings'); await waitFor(pA, () => document.querySelectorAll('[data-act=blankMode]').length === 3);
+  const s0 = await J(pA, () => ({v: window.__jd.S.set.blankMode, on: document.querySelector('[data-act=blankMode].on')?.dataset.v}));
+  assert(s0.v === 'auto' && s0.on === 'auto', '설정 처음 ' + JSON.stringify(s0));
+  await press(pA, '[data-act=blankMode][data-v=sen]'); await waitFor(pA, () => window.__jd.S.set.blankMode === 'sen' && document.querySelector('[data-act=blankMode].on')?.dataset.v === 'sen');
+  // 빈칸 문항 모두: 문장으로 열리고, 정답을 열면 지문 줄 수만큼 줄, 빈칸이던 말이 굵게
+  const bad = await J(pA, async () => {
+    const {st, card} = window.__jd, out = [], wait = async f => { for (let i = 0; i < 200; i++) { const v = f(); if (v) return v; await new Promise(r => setTimeout(r, 25)); } throw new Error('기다림 끝'); };
+    const B = st.qs.filter(q => q.qtype === '단답형(빈칸)');
+    for (const q of B) {
+      card.openOne(q.key);
+      await wait(() => window.__jd.S.card?.key === q.key && document.querySelector('.stem') && document.querySelector('#bar [data-act=rev]'));
+      const n = q.passage.length, stem = document.querySelector('.stem').textContent, blanks = (q.passage.join('\n').match(/\(\s*[ㄱ-ㅎ]\s*\)/g) || []).length;
+      const e = [];
+      if (window.__jd.S.card.mode !== '문장') e.push('형 ' + window.__jd.S.card.mode);
+      if (!new RegExp('(' + n + '가지|' + n + '단계로) 쓰시오\\.').test(stem) || /들어갈/.test(stem)) e.push('문제 ' + stem);
+      if (document.querySelector('.psg') || !document.querySelector('.sent') || !document.querySelector('.sent').textContent.includes(q.topic)) e.push('지문·주제');
+      if (document.querySelector('[data-act=bmode].on')?.dataset.v !== '문장') e.push('바꾸기 단추');
+      document.querySelector('#bar [data-act=rev]').click();
+      await wait(() => document.querySelector('.ans .it'));
+      const its = [...document.querySelectorAll('.ans button.it')], fl = document.querySelectorAll('.ans .it .fl').length, tx = its.map(x => x.querySelector('.tx').textContent).join('\n');
+      if (its.length !== n) e.push('줄 ' + its.length + '/' + n);
+      if (fl !== blanks) e.push('굵게 ' + fl + '/' + blanks);
+      if (/\(\s*[ㄱ-ㅎ]\s*\)|undefined|null/.test(tx)) e.push('정답 글 ' + tx.slice(0, 80));
+      if (!/굵은 글씨가 빈칸이던 말/.test(document.querySelector('.ans .tap')?.textContent || '')) e.push('안내');
+      if (e.length) out.push(q.no + ': ' + e.join(' / '));
+    }
+    return {n: B.length, out};
+  });
+  assert(bad.n >= 60 && !bad.out.length, '빈칸 문항 ' + bad.n + ' ' + bad.out.slice(0, 5).join(' | '));
+  // 한 문항을 사람처럼: 힌트 셋, 빈칸으로 바꿨다 다시 문장으로, 정답 열고 모두 체크 → 1일, 기록은 문장 표시
+  const qS = take(q => q.qtype === '단답형(빈칸)' && q.passage.length >= 4), N = qS.passage.length;
+  await open(pA, qS.key);
+  for (let i = 0; i < 3; i++) await tap(pA, '#bar [data-act=hint]');
+  const hn = await J(pA, () => ({t: document.querySelector('.hint').textContent, li: document.querySelectorAll('.hint .shd li').length}));
+  assert(/두문자/.test(hn.t) && /줄 첫머리/.test(hn.t) && /빈칸이던 말/.test(hn.t) && hn.li === N && !/핵심어|첫 글자/.test(hn.t.replace('힌트 고치기', '')), '힌트 ' + JSON.stringify(hn).slice(0, 300));
+  const ov1 = await overflow(pA); assert(!ov1.length, '폭 360 넘침(힌트) ' + ov1.join());
+  await pA.screenshot({path: OUT + '/e26-sen-hint-360.png', fullPage: true});
+  await tap(pA, '[data-act=bmode][data-v=""]');
+  await waitFor(pA, () => window.__jd.S.card.mode === null && document.querySelector('.psg') && !document.querySelector('.sent'));
+  const bl = await J(pA, () => ({stem: document.querySelector('.stem').textContent, h: document.querySelector('.hint')?.textContent || ''}));
+  assert(/들어갈/.test(bl.stem) && /핵심어/.test(bl.h), '빈칸으로 ' + JSON.stringify(bl).slice(0, 200));
+  await tap(pA, '[data-act=bmode][data-v="문장"]');
+  await waitFor(pA, () => window.__jd.S.card.mode === '문장' && !document.querySelector('.psg') && document.querySelector('.sent'));
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
+  const its = await shownItems(pA); assert(its.length === N, '줄 ' + its.length);
+  for (const b of its) await tap(pA, b);
+  const cnt = await J(pA, () => document.getElementById('cnt').textContent);
+  assert(cnt === `기억함 ${N}/${N}`, '기억함 ' + cnt);
+  const ov2 = await overflow(pA); assert(!ov2.length, '폭 360 넘침(정답) ' + ov2.join());
+  await pA.screenshot({path: OUT + '/e26-sen-ans-360.png', fullPage: true});
+  const before = (await rec(pA, qS.key))?.reps || 0;
+  await tap(pA, pickSel('1일')); await waitFor(pA, ([k, b]) => (window.__jd.st.recs[k]?.reps || 0) > b, [qS.key, before]);
+  const h1 = await J(pA, k => window.__jd.st.recs[k].hist.at(-1), qS.key);
+  assert(h1.mode === '문장' && h1.got === N && h1.need === N, '기록 ' + JSON.stringify(h1));
+  // AI 채점: 줄 id(0-l-k)와 핵심어로 묻고, 줄마다 표시
+  if (!(await J(pA, () => window.__jd.S.set.aiKey))) { await go(pA, '#settings'); await pA.waitForSelector('#aikey'); await pA.type('#aikey', 'test-key'); await J(pA, () => document.activeElement.blur()); await waitFor(pA, () => !!window.__jd.S.set.aiKey); }
+  const qA2 = take(q => q.qtype === '단답형(빈칸)'), N2 = qA2.passage.length;
+  await J(pA, (n) => {
+    window.__senCalls = []; const of = window.fetch.bind(window);
+    window.fetch = (u, o) => {
+      if (!String(u).includes('generativelanguage.googleapis.com')) return of(u, o);
+      window.__senCalls.push(JSON.parse(o.body).contents[0].parts[0].text);
+      const res = {items: Array.from({length: n}, (_, k) => ({id: '0-l-' + k, s: k === 0 ? 'part' : 'hit', why: k === 0 ? '핵심어 빠짐' : ''})), wrong: [], comment: '문장 총평', segs: []};
+      return Promise.resolve(new Response(JSON.stringify({candidates: [{content: {parts: [{text: JSON.stringify(res)}]}}]}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+    };
+  }, N2);
+  await open(pA, qA2.key); await tap(pA, '.solve [data-act=solve][data-v=type]');
+  await pA.waitForSelector('#ta'); await pA.type('#ta', '문장으로 쓴 시험 답');
+  await tap(pA, '[data-act=aig]'); await pA.waitForSelector('.ans');
+  const ai = await J(pA, () => ({p: window.__senCalls[0] || '', on: document.querySelectorAll('.ans .it.on').length, part: document.querySelectorAll('.ans .tx em.ai.part').length, cnt: document.getElementById('cnt').textContent}));
+  assert(/조문 문장/.test(ai.p) && /\[핵심어: /.test(ai.p) && /0-l-0 \| /.test(ai.p) && !/\(\s*[ㄱ-ㅎ]\s*\)/.test(ai.p) && /(가지|단계로) 쓰시오\./.test(ai.p), 'AI 요청 ' + ai.p.slice(0, 400));
+  assert(ai.on === N2 - 1 && ai.part === 1 && ai.cnt === `기억함 ${N2 - 1}/${N2}`, 'AI 표시 ' + JSON.stringify({on: ai.on, part: ai.part, cnt: ai.cnt}));
+  await pA.setViewport({width: 1280, height: 900});
+  await pA.screenshot({path: OUT + '/e26-sen-ai-1280.png', fullPage: true});
+  await tap(pA, '.solve [data-act=solve][data-v=recall]');
+  // 자동: 빈칸으로 다 맞힌 날이 어제면 오늘 문장으로, 덜 맞혔거나 체크가 없으면 빈칸, '항상 빈칸'이면 빈칸
+  await go(pA, '#settings'); await press(pA, '[data-act=blankMode][data-v=auto]'); await waitFor(pA, () => window.__jd.S.set.blankMode === 'auto');
+  const td = await today(pA), yd = await J(pA, d => window.__jd.C.addDays(d, -1), td);
+  const qY = take(q => q.qtype === '단답형(빈칸)'), qP = take(q => q.qtype === '단답형(빈칸)');
+  const seed = (q, h) => J(pA, ([k, no, h, td]) => window.__jd.store.putDoc('rec', k, {key: k, no, reps: 1, step: -1, iv: 1, due: td, dueAt: 0, at: window.CLAUDE_STUB_NOW(), hist: [h]}), [q.key, q.no, h, td]);
+  await seed(qY, {d: yd, p: 1440, got: 3, need: 3, mode: ''}); await seed(qP, {d: yd, p: 1440, got: 2, need: 3, mode: ''});
+  await waitFor(pA, ks => ks.every(k => window.__jd.st.recs[k]?.hist?.length), [qY.key, qP.key]);
+  await open(pA, qY.key); const mY = await J(pA, () => window.__jd.S.card.mode);
+  await open(pA, qP.key); const mP = await J(pA, () => window.__jd.S.card.mode);
+  await go(pA, '#settings'); await press(pA, '[data-act=blankMode][data-v=blank]'); await waitFor(pA, () => window.__jd.S.set.blankMode === 'blank');
+  await open(pA, qY.key); const mY2 = await J(pA, () => window.__jd.S.card.mode);
+  assert(mY === '문장' && mP === null && mY2 === null, '자동 ' + JSON.stringify([mY, mP, mY2]));
+  await go(pA, '#settings'); await press(pA, '[data-act=blankMode][data-v=auto]'); await waitFor(pA, () => window.__jd.S.set.blankMode === 'auto');
+  await pA.setViewport({width: 412, height: 900}); await go(pA, '#today');
+  return `빈칸 ${bad.n}문항 모두 문장 꼴, ${qS.no} 힌트·바꾸기·기억함 ${N}/${N}·기록 문장, AI ${ai.cnt}, 자동 ${mY}/${mP}/항상 빈칸 ${mY2}, 폭 360 넘침 없음`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();
