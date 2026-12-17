@@ -269,6 +269,19 @@ function markDay(r, rec0, today, p) {
 }
 /** 지금 보는 문항이 몇 회독째인지: 오늘 이미 공부했으면 공부한 날 수, 아니면 하나 더(새 문항은 1). */
 export function roundNow(rec, today) { const D = daysOf(rec); return D.ld === today ? D.nd : D.nd + 1; }
+/** 골라 보기 'N회독 남은 문항'(사용자 2026-12-17 19:10 KST)의 자동 회독: 가장 적은 회독 수 + 1(ROUNDS까지). */
+export function roundAuto(qs, recs) {
+  let m = Infinity;
+  for (const q of qs) { m = Math.min(m, daysOf(recs[q.key]).nd); if (!m) break; }
+  return Math.min(ROUNDS, (m === Infinity ? 0 : m) + 1);
+}
+/** N회독을 아직 안 한 문항(공부한 날 수 < n): 회독이 적은 것 → 마지막으로 본 날이 오래된 것 → 회독 순서(order). */
+export function roundLeft(qs, recs, n) {
+  const D = new Map();
+  for (const q of qs) { const x = daysOf(recs[q.key]); if (x.nd < n) D.set(q, x); }
+  const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  return [...D.keys()].sort((a, b) => { const x = D.get(a), y = D.get(b); return x.nd - y.nd || cmp(x.ld, y.ld) || (a.order ?? 9999) - (b.order ?? 9999); });
+}
 /** 오늘 공부한 문항인가(시간을 골랐거나 반복 묶음 회차를 함). */
 export const studiedOn = (rec, day) => (rec?.hist || []).some(h => h.d === day);
 /** 마지막으로 공부한 날에 처음 고른 시간(분). 헷갈렸던 문항·약한 장에 쓴다. */

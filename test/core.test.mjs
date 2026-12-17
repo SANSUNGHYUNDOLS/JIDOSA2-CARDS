@@ -271,6 +271,26 @@ test('회독 수: 공부한 날로 하루 한 번만, 옛 기록은 r3·hist를 
   assert.ok(C.studiedOn(a, '2026-12-14') && !C.studiedOn(a, '2026-12-15'));
 });
 
+test('골라 보기 N회독 남은 문항: 자동 회독 = 가장 적은 회독 + 1, 회독 적은 것 → 오래 안 본 것 → 회독 순서', () => {
+  const qs = [{key: 'a', order: 3}, {key: 'b', order: 1}, {key: 'c', order: 2}, {key: 'd', order: 5}, {key: 'e', order: 4}];
+  const day = (...ds) => ({rd: ds.map(d => ({d, p: 1440})), nd: ds.length, ld: ds.at(-1)});
+  const recs = {a: day('2026-12-10'), c: day('2026-12-12'), d: day('2026-12-08', '2026-12-11'), e: day('2026-12-09')}; // b는 아직 안 봄
+  assert.equal(C.roundAuto(qs, recs), 1);
+  assert.deepEqual(C.roundLeft(qs, recs, 1).map(q => q.key), ['b']);
+  assert.deepEqual(C.roundLeft(qs, recs, 2).map(q => q.key), ['b', 'e', 'a', 'c']); // 1회독 문항은 마지막으로 본 날이 오래된 것부터
+  assert.deepEqual(C.roundLeft(qs, recs, 3).map(q => q.key), ['b', 'e', 'a', 'c', 'd']);
+  const same = Object.assign({}, recs, {b: day('2026-12-10')}); // 같은 날 본 a·b는 회독 순서(b 1 → a 3)
+  assert.equal(C.roundAuto(qs, same), 2);
+  assert.deepEqual(C.roundLeft(qs, same, 2).map(q => q.key), ['e', 'b', 'a', 'c']);
+  const old = {a: {hist: [{d: '2026-12-01', p: 10}, {d: '2026-12-03', p: 10}]}}; // 옛 기록(rd 없음)도 날 수로
+  assert.deepEqual(C.roundLeft([{key: 'a', order: 1}], old, 3).map(q => q.key), ['a']);
+  assert.deepEqual(C.roundLeft([{key: 'a', order: 1}], old, 2), []);
+  const ten = {a: {rd: Array.from({length: 10}, (_, i) => ({d: C.addDays('2026-12-01', i), p: 1440})), nd: 11, ld: '2026-12-20'}};
+  assert.equal(C.roundAuto([{key: 'a'}], ten), 10); // 10회독을 넘겨도 10까지
+  assert.deepEqual(C.roundLeft([{key: 'a'}], ten, 10), []);
+  assert.equal(C.roundAuto([], {}), 1);
+});
+
 test('AI 채점: 기본 모델 하루 한도면 보조 모델로, 그날은 기본 모델을 건너뜀', async () => {
   const {gradeAiAuto, gradeAi, ptDay} = await import('../src/ai.js');
   const mem = {}, store = {getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; }};

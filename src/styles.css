@@ -320,3 +320,9 @@ body:has(#upd:not([hidden])) #net{top:calc(96px + var(--fsadd))} /* 새 판 띠�
   #sheet .shcol{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,.78fr);gap:32px;align-self:flex-end;width:100%}
   .shcol .sh{max-width:none;border-radius:18px 18px 0 0}
 }
+/* 회독 현황 줄 = 단추(누르면 그 회독 남은 문항), 줄 칸은 위 격자에 맞춤 */
+.pgs{row-gap:0}
+.pgr{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center;min-height:28px;padding:0;margin:0;background:none;border:0;border-radius:6px;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pgr:hover{background:var(--panel)}
+/* 골라 보기: 몇 회독 */
+.rsel{gap:10px;align-items:center;margin:10px 0 0}.rsel label{margin:0;white-space:nowrap}.rsel select{flex:1;max-width:260px}

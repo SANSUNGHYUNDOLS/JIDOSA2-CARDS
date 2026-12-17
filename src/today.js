@@ -57,7 +57,8 @@ function roundsHtml(P) {
   const T = P.total || 1, K = ['later', 'tmr', 'now', 'etc'], R = C.ROUNDS;
   const LB = {later: '2일 이상', tmr: '1일', now: '하루 안', etc: '반복 묶음만'};
   const w = x => (x / T * 100).toFixed(2) + '%', md = d => +d.slice(5, 7) + '월 ' + +d.slice(8) + '일';
-  const bars = P.rows.map((r, i) => `<b class="pgk">${i + 1}회독</b><div class="pgb" role="img" aria-label="${i + 1}회독 ${r.n}/${P.total}문항: ${K.filter(k => k !== 'etc' || r.etc).map(k => LB[k] + ' ' + r[k]).join(', ')}">${K.map(k => r[k] ? `<span class="s-${k}" style="width:${w(r[k])}"></span>` : '').join('')}</div><span class="pgn"><b>${Math.floor(r.n / T * 100)}%</b> ${r.n}/${P.total}</span>`).join('');
+  // 줄을 누르면 그 회독 남은 문항을 골라 보기로(사용자 2026-12-17 19:41 KST 제작 지시)
+  const bars = P.rows.map((r, i) => `<button class="pgr" data-act="pickRound" data-n="${i + 1}" aria-label="${i + 1}회독 ${r.n}/${P.total}문항(${K.filter(k => k !== 'etc' || r.etc).map(k => LB[k] + ' ' + r[k]).join(', ')}). 누르면 ${i + 1}회독 남은 문항 골라 보기"><b class="pgk">${i + 1}회독</b><span class="pgb">${K.map(k => r[k] ? `<span class="s-${k}" style="width:${w(r[k])}"></span>` : '').join('')}</span><span class="pgn"><b>${Math.floor(r.n / T * 100)}%</b> ${r.n}/${P.total}</span></button>`).join('');
   const rate = P.rate >= 10 ? Math.round(P.rate) : Math.round(P.rate * 10) / 10;
   let pace;
   if (!P.left) pace = `<b>${R}회독을 모두 끝냈어요.</b>`;
@@ -69,7 +70,7 @@ function roundsHtml(P) {
     pace = now + '<br>' + fin;
   }
   const etc = P.rows.some(r => r.etc);
-  return `<h2>회독 현황</h2><p class="note">회독은 문항을 공부한 날로 세요. 같은 날 여러 번 봐도 한 번이에요.</p><div class="pgs">${bars}</div><div class="pgl">${K.filter(k => k !== 'etc' || etc).map(k => `<span><i class="s-${k}"></i>${LB[k]}</span>`).join('')}<span><i class="s-none"></i>아직</span></div><p class="note">색은 그 회독 날 처음 고른 시간이에요(2일 이상 = 잘 기억, 하루 안 = 다시 봐야 함).</p><div class="pace">${pace}</div>`;
+  return `<h2>회독 현황</h2><p class="note">회독은 문항을 공부한 날로 세요. 같은 날 여러 번 봐도 한 번이에요. 줄을 누르면 그 회독을 아직 안 한 문항을 골라 볼 수 있어요.</p><div class="pgs">${bars}</div><div class="pgl">${K.filter(k => k !== 'etc' || etc).map(k => `<span><i class="s-${k}"></i>${LB[k]}</span>`).join('')}<span><i class="s-none"></i>아직</span></div><p class="note">색은 그 회독 날 처음 고른 시간이에요(2일 이상 = 잘 기억, 하루 안 = 다시 봐야 함).</p><div class="pace">${pace}</div>`;
 }
 /** 문항 지도: 한 칸 = 한 문항, 진할수록 회독을 많이 함(10회독까지). 장 줄을 누르면 그 장을 골라 보기로. 접힘 상태는 기기마다 기억. */
 function mapHtml() {

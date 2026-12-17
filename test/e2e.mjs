@@ -166,7 +166,7 @@ await step('3. 4유형(단답·공통·빈칸·논술)을 풀고 시간을 고�
   await open(pA, qDan.key); const chip = await J(pA, () => document.querySelector('.meta .chip.rnd')?.textContent);
   assert(chip === '1회독', '회독 칩 ' + chip);
   await go(pA, '#today'); await waitFor(pA, () => document.querySelector('.qmap .pgc'));
-  const pv = await J(pA, () => { const g = [...document.querySelector('.pgs').children]; return {rows: g.length / 3, h: g.slice(0, 3).map(e => e.innerText).join(' ').replace(/\s+/g, ' '), seg: [...g[1].children].map(s => s.className),
+  const pv = await J(pA, () => { const g = [...document.querySelectorAll('.pgs > .pgr')], c = [...g[0].children]; return {rows: g.length, h: c.map(e => e.innerText).join(' ').replace(/\s+/g, ' '), seg: [...c[1].children].map(s => s.className),
     sq: [0, 1, 2, 3].map(k => document.querySelectorAll('.qmap .pgc .q' + k).length), pace: document.querySelector('.pace')?.innerText || '', done: document.querySelector('.today .done')?.innerText.replace(/\s+/g, ' '), left: document.querySelector('.today div:nth-child(2) span')?.textContent}; });
   assert(pv.rows === 10 && new RegExp('1회독 ?1% ?4/' + NQ).test(pv.h) && pv.seg.join() === 's-later,s-tmr,s-now' && pv.sq.join() === (NQ - 4) + ',4,0,0' && /하루 평균/.test(pv.pace) && /10회독/.test(pv.pace), '회독 현황 ' + JSON.stringify(pv));
   assert(pv.done === '4 오늘 푼' && pv.left === '남은 공부', '오늘 푼 문항 ' + JSON.stringify(pv));
@@ -967,6 +967,51 @@ await step('22. 바깥 누르기: 손글씨 판·타이핑 칸 밖을 손가락�
   await cdp.detach();
   await press(pA, '[data-act=solve][data-v=recall]'); await go(pA, '#today');
   return `펜 바로 뒤·넓게 닿음·끌기·도구 단추·판 가장자리${nearIn ? '' : '(카드 밖)'}·마우스는 그대로, 손가락·S펜 톡 → 떠올리기(다음 문항도), 손글씨 1획·친 글 남음`;
+});
+
+await step('23. 골라 보기 N회독 남은 문항: 자동 회독(가장 적은 회독 + 1), 칩 숫자 = 전체 − 현황 막대, 회독 적은 것 → 오래 안 본 것 → 회독 순서, 몇 회독 고르기(기기에 기억)·풀기 제목, 오늘 화면 현황 줄을 누르면 그 회독으로', async () => {
+  await pA.setViewport({width: 412, height: 900});
+  await J(pA, () => localStorage.removeItem('jd.pickRound'));
+  await go(pA, '#pick'); await tap(pA, '[data-act=preset]'); await tap(pA, '[data-act=pp][data-v=round]'); await pA.waitForSelector('#pround'); // tap: 고정된 아래 막대·탭에 가리지 않게
+  const look = () => J(pA, () => ({chip: document.querySelector('[data-act=pp][data-v=round]').textContent.replace(/\s+/g, ' ').trim(), sel: document.getElementById('pround').value,
+    opt: document.querySelector('#pround option').textContent, keys: [...document.querySelectorAll('#plist [data-act=pone]')].map(b => b.dataset.key), pref: localStorage.getItem('jd.pickRound'),
+    sw: document.documentElement.scrollWidth - innerWidth}));
+  const truth = n => J(pA, n => { const {st, C, S} = window.__jd, nd = q => C.daysOf(st.recs[q.key]).nd;
+    const auto = Math.min(C.ROUNDS, Math.min(...st.qs.map(nd)) + 1), N = n || auto, P = C.progressOf(st.qs, st.recs, S.set, window.CLAUDE_STUB_NOW());
+    return {auto, N, left: st.qs.filter(q => nd(q) < N).length, bar: P.total - P.rows[N - 1].n}; }, n);
+  const sorted = keys => J(pA, keys => { const {st, C} = window.__jd, K = keys.map(k => { const D = C.daysOf(st.recs[k]); return [D.nd, D.ld, st.qmap[k].order ?? 9999]; });
+    return K.every((x, i) => !i || (() => { const y = K[i - 1]; for (let j = 0; j < 3; j++) { if (y[j] < x[j]) return true; if (y[j] > x[j]) return false; } return true; })()); }, keys);
+  // 자동: 칩 'N회독 남은 문항 M', M = 전체 − 현황 N회독 막대, 목록은 정렬 순서
+  const a = await look(), ta = await truth(0);
+  assert(a.chip === `${ta.auto}회독 남은 문항 ${ta.left}` && ta.left === ta.bar && a.sel === 'auto' && a.opt === `자동(지금 ${ta.auto}회독)` && a.keys.length === ta.left && a.sw <= 0 && await sorted(a.keys), '자동 ' + JSON.stringify([a.chip, a.sel, a.opt, a.keys.length, a.sw, ta]));
+  // 화면 쪽 기록에만(저장하지 않음) 1·2회독 문항을 넣고 3회독을 고름: 안 본 것 → 1회독(오래 안 본 것부터) → 2회독
+  const td = await today(pA), X = await J(pA, () => window.__jd.st.qs.filter(q => !window.__jd.st.recs[q.key]).slice(-4).map(q => q.key)); // 기록 없는 문항 넷
+  await J(pA, ([X, td]) => { const {st, C} = window.__jd, day = (...ds) => ({rd: ds.map(d => ({d, p: 1440})), nd: ds.length, ld: ds.at(-1), reps: ds.length, due: C.addDays(td, 3), dueAt: 0, iv: 3, step: -1});
+    st.recs[X[0]] = day(C.addDays(td, -5)); st.recs[X[1]] = day(C.addDays(td, -3)); st.recs[X[2]] = day(C.addDays(td, -4), C.addDays(td, -2)); st.recs[X[3]] = day(td); }, [X, td]);
+  await pA.select('#pround', '3'); await waitFor(pA, () => document.querySelector('[data-act=pp][data-v=round]').textContent.startsWith('3회독'));
+  const b = await look(), tb = await truth(3), pos = k => b.keys.indexOf(k);
+  const row2 = await J(pA, k => document.querySelector(`#plist [data-key="${k}"] small`).textContent, X[2]);
+  assert(b.chip === `3회독 남은 문항 ${tb.left}` && tb.left === tb.bar && b.sel === '3' && b.pref === '3' && b.keys.length === tb.left && await sorted(b.keys)
+    && pos(X[0]) < pos(X[1]) && pos(X[1]) < pos(X[3]) && pos(X[3]) < pos(X[2]) && /2회독 함/.test(row2), '3회독 ' + JSON.stringify([b.chip, b.sel, b.pref, b.keys.length, tb, X.map(pos), row2]));
+  // 풀기: 제목 '3회독 남은 문항', 순서는 목록 그대로(오늘 본 문항만 맨 뒤)
+  await press(pA, '#pgo'); await cardReady(pA);
+  const s1 = await J(pA, ([keys, td]) => { const {S, st, C} = window.__jd; return {title: S.sess.title, ok: JSON.stringify(S.sess.keys) === JSON.stringify(C.resumeOrder(keys, st.recs, td).keys), first: S.card.key, k0: C.resumeOrder(keys, st.recs, td).keys[0]}; }, [b.keys, td]);
+  assert(s1.title === '3회독 남은 문항' && s1.ok && s1.first === s1.k0, '풀기 ' + JSON.stringify(s1));
+  await J(pA, X => { for (const k of X) delete window.__jd.st.recs[k]; }, X); // 넣은 기록 치우기
+  // 오늘 화면 현황 줄: 줄 칸이 맞춰져 있고, 2회독 줄을 누르면 2회독 남은 문항(지금 회독이 아니면 그 회독으로 고정), 지금 회독 줄이면 자동
+  await go(pA, '#today'); await pA.waitForSelector('.pgr[data-n="2"]');
+  const lay = await J(pA, () => { const r = [...document.querySelectorAll('.pgr .pgb')].map(e => e.getBoundingClientRect()); return {n: r.length, x: new Set(r.map(x => Math.round(x.left))).size, w: new Set(r.map(x => Math.round(x.width))).size, h: Math.round(document.querySelector('.pgr').getBoundingClientRect().height)}; });
+  assert(lay.n === 10 && lay.x === 1 && lay.w === 1 && lay.h >= 28, '현황 줄 ' + JSON.stringify(lay));
+  const tc = await truth(0), other = tc.auto === 2 ? 3 : 2;
+  await tap(pA, `.pgr[data-n="${other}"]`); await waitFor(pA, () => location.hash === '#pick' && document.getElementById('pround'));
+  const c = await look(), tcc = await truth(other);
+  assert(c.chip === `${other}회독 남은 문항 ${tcc.left}` && c.pref === String(other) && c.sel === String(other), '현황 줄 ' + other + ' ' + JSON.stringify([c.chip, c.pref, c.sel]));
+  await go(pA, '#today'); await pA.waitForSelector('.pgr'); await tap(pA, `.pgr[data-n="${tc.auto}"]`); await waitFor(pA, () => location.hash === '#pick' && document.getElementById('pround'));
+  const d = await look();
+  assert(d.chip.startsWith(`${tc.auto}회독 남은 문항`) && d.pref === '"auto"' && d.sel === 'auto', '현황 줄 지금 회독 ' + JSON.stringify([d.chip, d.pref, d.sel]));
+  await pA.screenshot({path: OUT + '/e23-round-412.png'});
+  await tap(pA, '[data-act=preset]'); await J(pA, () => localStorage.removeItem('jd.pickRound')); await go(pA, '#today');
+  return `자동 ${ta.auto}회독 남은 ${ta.left}문항 = 전체 − 막대, 3회독 고름(기억) ${tb.left}문항·순서 맞음, 풀기 제목·순서, 현황 줄 10개 칸 맞춤(높이 ${lay.h}px), ${other}회독 줄 → 고정, ${tc.auto}회독 줄 → 자동`;
 });
 
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
