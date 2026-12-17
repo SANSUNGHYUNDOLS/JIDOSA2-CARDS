@@ -326,3 +326,5 @@ body:has(#upd:not([hidden])) #net{top:calc(96px + var(--fsadd))} /* 새 판 띠�
 .pgr:hover{background:var(--panel)}
 /* 골라 보기: 몇 회독 */
 .rsel{gap:10px;align-items:center;margin:10px 0 0}.rsel label{margin:0;white-space:nowrap}.rsel select{flex:1;max-width:260px}
+/* 제미나이에게 묻기 · 그림으로 설명 요청 */
+.askg .sep{color:var(--mute)}.askg small{flex-basis:100%}

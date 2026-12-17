@@ -271,6 +271,19 @@ test('회독 수: 공부한 날로 하루 한 번만, 옛 기록은 r3·hist를 
   assert.ok(C.studiedOn(a, '2026-12-14') && !C.studiedOn(a, '2026-12-15'));
 });
 
+test('빈칸 지문 채우기(제미나이에게 보낼 글): 모든 빈칸이 정답으로', () => {
+  const B = QS.filter(q => q.qtype === '단답형(빈칸)');
+  assert.ok(B.length >= 50);
+  for (const q of B) {
+    const f = C.fillPassage(q), n = q.passage.join('').match(/\(\s*[ㄱ-ㅎ]\s*\)/g).length;
+    assert.equal(f.length, q.passage.length);
+    assert.ok(!/\(\s*[ㄱ-ㅎ]\s*\)/.test(f.join('\n')), q.no + ' ' + f.join(' | '));
+    assert.ok(n >= 1);
+  }
+  assert.deepEqual(C.fillPassage({passage: ['가 ( ㄱ ) 나 ( ㄴ )'], subs: [{answer: [{t: 'ㄱ: 1.5'}, {t: 'ㄴ : 미터'}]}]}), ['가 1.5 나 미터']);
+  assert.deepEqual(C.fillPassage(QS.find(q => !q.passage)), []);
+});
+
 test('골라 보기 N회독 남은 문항: 자동 회독 = 가장 적은 회독 + 1, 회독 적은 것 → 오래 안 본 것 → 회독 순서', () => {
   const qs = [{key: 'a', order: 3}, {key: 'b', order: 1}, {key: 'c', order: 2}, {key: 'd', order: 5}, {key: 'e', order: 4}];
   const day = (...ds) => ({rd: ds.map(d => ({d, p: 1440})), nd: ds.length, ld: ds.at(-1)});

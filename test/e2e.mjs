@@ -39,10 +39,13 @@ const rec = (page, k) => J(page, k => window.__jd.st.recs[k] || null, k);
 const PL = ['10분', '30분', '1시간', '4시간', '1일', '3일', '5일'];
 const pickSel = l => { const i = PL.indexOf(l); if (i < 0) throw new Error('시간 단추 없음 ' + l); return `[data-act=pick][data-i="${i}"]`; };
 /** 고정된 아래 막대에 가리지 않게 가운데로 옮긴 뒤 누른다(사람이 화면을 올려 누르는 것과 같음). */
-async function tap(page, x) { const h = typeof x === 'string' ? await page.waitForSelector(x) : x; await h.evaluate(e => e.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'})); await h.click(); }
+async function tap(page, x) { const h = typeof x === 'string' ? await page.waitForSelector(x) : x; await h.evaluate(e => { e.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'}); }); await h.click(); } // 크롬 158부터 scrollIntoView·scrollTo가 Promise를 돌려줘, 그대로 돌려주면 끝나지 않는 때가 있어 기다리지 않음(2026-12-17)
 /** 오늘 화면처럼 데이터가 오면 다시 그려지는 곳의 단추: 다시 그려져 떨어지면 잠깐 뒤 다시 누른다. */
 async function press(page, sel) { for (let i = 0; ; i++) { try { await (await page.waitForSelector(sel)).click(); return; } catch (e) { if (i > 5 || !/detached|not clickable/.test(e.message)) throw e; await sleep(150); } } }
 async function open(page, key) { await J(page, k => window.__jd.card.openOne(k), key); await waitFor(page, k => window.__jd.S.card?.key === k, key); await cardReady(page); }
+/** 화면에 보이는 정답 항목만(접힌 '다른 정답' 칸 안은 뺌). 크롬 158은 접힌 칸 안 항목에도 자리를 줘서, 누르면 그 자리에 보이는
+ *  다른 단추(예: '그림으로 설명 요청')가 눌려 새 탭이 열리고 시험 페이지가 멈췄다(2026-12-17). */
+async function shownItems(page) { const out = []; for (const h of await page.$$('.ans button.it')) if (await h.evaluate(e => !e.closest('details:not([open])'))) out.push(h); return out; }
 /** 정답을 열고 각 물음에서 n개(또는 'all')를 체크한 뒤 시간 단추 v(예: '10분', '1일')를 누른다. */
 async function solve(page, key, v, n = 'all', opt = {}) {
   await open(page, key);
@@ -52,7 +55,7 @@ async function solve(page, key, v, n = 'all', opt = {}) {
     if (opt.peek) { const b = await page.$('.bl'); if (b) await tap(page, b); }
     await page.click('[data-act=rev]');
     await page.waitForSelector('.ans');
-    const its = await page.$$('.ans button.it');
+    const its = await shownItems(page);
     const k = n === 'all' ? its.length : Math.min(n, its.length);
     for (const b of its.slice(0, k)) await tap(page, b);
     if (si < subs - 1) { await page.click('[data-act=nx]'); await waitFor(page, s => window.__jd.S.card.si === s && !window.__jd.S.card.revealed, si + 1); }
@@ -465,6 +468,24 @@ await step('12. AI 채점: 키가 없으면 단추 없음, 흉내 응답으로 �
     return {copied, opened};
   });
   assert(/\[문제\]\n/.test(ask.copied) && /\[모범답안\]\n- /.test(ask.copied) && /\[내 답\]\n하루 한도 다음 답/.test(ask.copied) && ask.opened === 'https://gemini.google.com/app', JSON.stringify(ask).slice(0, 300));
+  // 그림으로 설명 요청(묻기 오른쪽): 그림 요청 글·문제·모범답안(내 답은 안 보냄), 빈칸 문항은 채운 지문도
+  const draw = async () => J(pA, async () => {
+    let copied = '', opened = '';
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { copied = t; }}, configurable: true});
+    const wo = window.open; window.open = u => { opened = u; return null; };
+    const btns = [...document.querySelectorAll('.askg button')].map(b => b.dataset.act).join();
+    document.querySelector('[data-act=askDraw]').click();
+    await new Promise(r => setTimeout(r, 300));
+    window.open = wo;
+    return {copied, opened, btns};
+  });
+  const dr = await draw();
+  assert(dr.btns === 'askGem,askDraw' && /^산업안전지도사 2차\(건설안전\) 공부 중이야\. 아래 문제의 모범답안 내용을 한눈에 이해할 수 있게 그림/.test(dr.copied) && /\[문제\]\n/.test(dr.copied) && /\[모범답안\]\n- /.test(dr.copied)
+    && !/\[내 답\]/.test(dr.copied) && !/\[지문/.test(dr.copied) && dr.opened === 'https://gemini.google.com/app', '그림 요청 ' + JSON.stringify(dr).slice(0, 300));
+  const qB = take(q => q.qtype === '단답형(빈칸)');
+  await open(pA, qB.key); await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  const db = await draw(), ps = (db.copied.split('[지문(빈칸을 채운 것)]\n')[1] || '').split('\n\n[모범답안]')[0];
+  assert(ps && !/\(\s*[ㄱ-ㅎ]\s*\)/.test(ps) && ps.split('\n').length === qB.passage.length, '빈칸 지문 ' + db.copied.slice(0, 400));
   await J(pA, () => { window.__aiMode = 'fail'; });
   const q2 = take(q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1);
   await open(pA, q2.key); await pA.waitForSelector('#ta'); await pA.type('#ta', '실패 시험 답');
@@ -520,7 +541,7 @@ await step('14. 시험 시계: 고른 시간(10분·30분·1시간·4시간) 뒤
   const drillCard = async (v, n) => {
     await cardReady(pA); const k = await J(pA, () => window.__jd.S.card.key);
     await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
-    const its = await pA.$$('.ans button.it'); for (const b of its.slice(0, n === 'all' ? its.length : n)) await tap(pA, b);
+    const its = await shownItems(pA); for (const b of its.slice(0, n === 'all' ? its.length : n)) await tap(pA, b);
     const b0 = ((await rec(pA, k))?.hist || []).length;
     if (v) await pA.click(pickSel(v)); else { assert(!(await pA.$('#bar [data-act=pick]')), '1회차에 시간 단추가 보임'); await pA.click('[data-act=drillNext]'); }
     await waitFor(pA, ([k, b]) => (window.__jd.st.recs[k]?.hist || []).length > b, [k, b0]); return k;
@@ -914,7 +935,7 @@ await step('22. 바깥 누르기: 손글씨 판·타이핑 칸 밖을 손가락�
   await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=hand]');
   await J(pA, ks => window.__jd.card.startPick(ks, '바깥 누르기'), [q1.key, q2.key]);
   await waitFor(pA, k => window.__jd.S.card?.key === k, q1.key); await cardReady(pA); await pA.waitForSelector('#inkcv');
-  await J(pA, () => window.scrollTo(0, 0));
+  await J(pA, () => { window.scrollTo(0, 0); });
   const cdp = await pA.target().createCDPSession();
   const now = () => J(pA, () => ({solve: window.__jd.S.solve, pad: !!document.querySelector('#inkcv'), ta: !!document.querySelector('#ta')}));
   const mid = async sel => { const b = await (await pA.$(sel)).boundingBox(); return [b.x + b.width / 2, b.y + Math.min(b.height / 2, 14)]; };
@@ -960,7 +981,7 @@ await step('22. 바깥 누르기: 손글씨 판·타이핑 칸 밖을 손가락�
   // 타이핑: 친 글은 남고, 바깥 톡 → 떠올리기, 다시 타이핑이면 그대로
   await press(pA, '[data-act=solve][data-v=type]'); await pA.waitForSelector('#ta'); await pA.type('#ta', '바깥 누르기 시험');
   await sleep(1100); // 펜을 쓴 지 1초 지나서(손바닥 거르기 밖)
-  await J(pA, () => window.scrollTo(0, 0)); [x, y] = await mid('.stem'); await touch(x, y); const r4 = await J(pA, y => ({solve: window.__jd.S.solve, ta: !!document.querySelector('#ta'), t: window.__jd.S.card.texts[0], gap: Math.round(document.querySelector('#ta')?.getBoundingClientRect().top - y)}), y);
+  await J(pA, () => { window.scrollTo(0, 0); }); [x, y] = await mid('.stem'); await touch(x, y); const r4 = await J(pA, y => ({solve: window.__jd.S.solve, ta: !!document.querySelector('#ta'), t: window.__jd.S.card.texts[0], gap: Math.round(document.querySelector('#ta')?.getBoundingClientRect().top - y)}), y);
   assert(r4.solve === 'recall' && !r4.ta && r4.t === '바깥 누르기 시험', '타이핑 바깥 톡 ' + JSON.stringify(r4));
   await press(pA, '[data-act=solve][data-v=type]'); const v = await (await pA.waitForSelector('#ta')).evaluate(t => t.value);
   assert(v === '바깥 누르기 시험', '타이핑 다시 ' + v);

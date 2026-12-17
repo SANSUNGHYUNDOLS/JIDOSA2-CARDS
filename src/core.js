@@ -269,6 +269,13 @@ function markDay(r, rec0, today, p) {
 }
 /** 지금 보는 문항이 몇 회독째인지: 오늘 이미 공부했으면 공부한 날 수, 아니면 하나 더(새 문항은 1). */
 export function roundNow(rec, today) { const D = daysOf(rec); return D.ld === today ? D.nd : D.nd + 1; }
+/** 빈칸 지문을 정답으로 채운 줄(제미나이에게 보낼 글). 빈칸 문항이 아니면 []. */
+export function fillPassage(q) {
+  if (!Array.isArray(q?.passage)) return [];
+  const ans = {};
+  for (const a of q.subs?.[0]?.answer || []) { const m = /^([ㄱ-ㅎ])\s*:\s*(.*)$/.exec(a.t); if (m) ans[m[1]] = m[2]; }
+  return q.passage.map(line => line.replace(/\(\s*([ㄱ-ㅎ])\s*\)/g, (x, L) => ans[L] != null ? ans[L] : x));
+}
 /** 골라 보기 'N회독 남은 문항'(사용자 2026-12-17 19:10 KST)의 자동 회독: 가장 적은 회독 수 + 1(ROUNDS까지). */
 export function roundAuto(qs, recs) {
   let m = Infinity;
