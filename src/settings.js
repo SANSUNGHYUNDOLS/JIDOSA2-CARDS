@@ -23,7 +23,7 @@ export function renderSettings() {
   const lb = s.lastBackupAt ? new Date(s.lastBackupAt).toLocaleString('ko-KR') : '없음';
   app().innerHTML = `<header class="band top"><div class="wrap"><button class="ghost" data-act="go" data-to="today">← 오늘</button><h1>설정</h1></div></header><main class="wrap">
   <section class="setg"><h2>계정</h2>${fr('로그인', esc(st.email), '<button class="sec sm" data-act="logout">로그아웃</button>')}<p class="note">로그아웃하면 이 기기에 저장된 기록 사본도 지워요(Firebase의 기록은 그대로).</p></section>
-  <section class="setg" id="bank"><h2>문항</h2>${m ? `<p>지금 판: ${esc(m.name || '이름 없음')} · ${esc(m.questions)}문항 · ${esc(m.chapters)}장<br><small class="note">판 ${esc(m.ver)} · ${new Date(m.at).toLocaleString('ko-KR')}</small></p>` : '<p>아직 문항을 불러오지 않았어요.</p>'}
+  <section class="setg" id="bank"><h2>문항</h2>${m ? `<p>지금 판: ${esc(m.name || '이름 없음')} · ${esc(m.questions)}문항 · ${esc(m.chapters)}장 · 지도 ${m.skel ? '있음' : '없음'}<br><small class="note">판 ${esc(m.ver)} · ${new Date(m.at).toLocaleString('ko-KR')}</small></p>` : '<p>아직 문항을 불러오지 않았어요.</p>'}
     <p class="note">basic.json(또는 같은 내용의 .txt)을 고르면 장마다 나눠 저장하고 다른 기기에도 저절로 들어가요. 개정판도 같은 방법으로 다시 불러와요. 기록은 번호로 이어져요.</p>
     <input type="file" id="bankf" data-chg="bankf" accept=".json,.txt,application/json,text/plain" hidden><button class="pri" data-act="bankPick">문항 파일 불러오기</button><p class="note" id="bankmsg"></p></section>
   <section class="setg"><h2>시험과 하루</h2>
@@ -71,7 +71,7 @@ CHG.bankf = async el => {
   const msg = $('#bankmsg'); if (msg) msg.textContent = '읽는 중…';
   try {
     const r = await importBank(await f.text(), f.name);
-    if (msg) msg.textContent = r.questions + '문항(' + r.chapters + '장)을 저장했어요. 인터넷에 연결되어 있으면 곧 다른 기기에도 들어가요.';
+    if (msg) msg.textContent = r.questions + '문항(' + r.chapters + '장)' + (r.skel ? '과 지도' : '') + '를 저장했어요. 인터넷에 연결되어 있으면 곧 다른 기기에도 들어가요.';
     r.done.then(ok => { if (!ok) { const m2 = $('#bankmsg'); if (m2) m2.textContent = '문항 파일을 올리지 못했어요. 인터넷 연결을 확인하고 다시 불러와 주세요.'; } });
     toast('문항 ' + r.questions + '개를 불러왔어요.');
   } catch (e) { if (msg) msg.textContent = '불러오지 못했어요: ' + (e?.message || e); }

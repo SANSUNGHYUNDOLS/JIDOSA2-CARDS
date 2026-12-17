@@ -197,7 +197,7 @@ export function renderCard() {
   app().innerHTML = `
   <header class="band top"><div class="wrap wide2"><button class="ghost" data-act="go" data-to="today" aria-label="오늘 화면으로">←<span class="lbl"> 나가기</span></button>
     <div class="prog" aria-hidden="true"><span style="width:${pg.pct}%"></span></div><small>${esc(c.back != null ? '앞 문항' : pg.txt)}</small>
-    ${canBack() ? '<button class="ghost" data-act="back" aria-label="이전 문제(Z)">이전</button>' : ''}<button class="ghost" data-act="memo" aria-label="내 메모(M)">메모</button><button class="ghost" data-act="sched" aria-label="이 문항 일정">⋯</button>
+    ${canBack() ? '<button class="ghost" data-act="back" aria-label="이전 문제(Z)">이전</button>' : ''}<button class="ghost" data-act="mapGo" aria-label="이 문항을 지도에서 보기(G)">지도</button><button class="ghost" data-act="sched" aria-label="이 문항 일정">⋯</button>
     <button class="ghost" data-act="fs" aria-label="글자 크기 바꾸기">가</button></div></header>
   <div class="wrap wide2 card"><div class="cols"><main class="mainc">
     ${c.back != null ? `<p class="backn" role="status"><span>앞에서 푼 문항이에요. 시간을 다시 고르면 바꿔 기록해요.</span><button class="lnk" data-act="backKeep">그대로 두기</button></p>` : ''}
@@ -227,14 +227,14 @@ export function renderBar() {
       <button data-act="rev" class="pri wide">정답 보기</button></div></div>`;
   } else if (!last) {
     const m = C.subModel(q, c.si, c.mode);
-    b.innerHTML = `<div class="wrap wide2"><div class="bb">${c.ck?.[c.si] ? `<span class="cntl" id="bcnt">기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}</span>` : ''}<button data-act="retry" class="sec" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">다시 풀기</button><button data-act="nx" class="pri wide">다음 물음</button></div></div>`;
+    b.innerHTML = `<div class="wrap wide2"><div class="bb">${c.ck?.[c.si] ? `<span class="cntl" id="bcnt">기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}</span>` : ''}<button data-act="memo" class="sec" aria-label="내 메모(M)">메모</button><button data-act="retry" class="sec" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">다시 풀기</button><button data-act="nx" class="pri wide">다음 물음</button></div></div>`;
   } else {
     const bk = backEntry(c), dn = drillNow(), d = dn.d, inner = bk ? !!bk.inner : dn.inner, ck = C.checkTally(q, c.mode, c.checks, c.ck), re = !!c.first && Object.keys(c.first).length > 0;
     const ck0 = re ? (f => C.checkTally(q, c.mode, f.checks, f.ck))(firstView(c)) : null;
     const nRe = re ? Object.values(c.first).reduce((a, f) => a + f.n, 0) : 0;
     const lab = (ck ? '기억함 ' + ck.got + '/' + ck.need : inner ? (bk ? '반복 묶음 ' + bk.round + '회차' : '반복 묶음 ' + d.round + '/' + d.rounds + '회차') : bk ? '다시 고르기' : '언제 다시 볼까요?')
       + (re ? ' · 다시 ' + nRe + '번' + (ck0 ? '(처음 ' + ck0.got + '/' + ck0.need + ')' : '') : '') + (bk && !inner ? ' · 처음 고른 것 ' + C.pickLabel(bk.p) : '');
-    const rt = `<span class="rtr"><button class="lnk" data-act="retry" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">↺ 다시 풀기</button>${q.subs.length > 1 ? '<button class="lnk" data-act="retryAll">물음 1부터</button>' : ''}</span>`;
+    const rt = `<span class="rtr"><button class="lnk" data-act="memo" aria-label="내 메모(M)">메모</button><button class="lnk" data-act="retry" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">↺ 다시 풀기</button>${q.subs.length > 1 ? '<button class="lnk" data-act="retryAll">물음 1부터</button>' : ''}</span>`;
     const head = `<p class="sug"><span id="bcnt">${lab}${c.hintUsed ? ' · 힌트 씀' : ''}</span>${rt}</p>`;
     b.innerHTML = bk && laterSame(S.sess, c.back)
       ? `<div class="wrap wide2"><div>${head}<p class="hint2 bkn">이 문항은 뒤에서 또 풀었어요. 시간은 뒤의 것에서 바꿀 수 있어요.</p><div class="bb"><button data-act="backKeep" class="pri wide">그대로 두기</button></div></div></div>`
@@ -730,6 +730,7 @@ export function cardKey(e) {
   else if (/^(Digit|Numpad)[1-7]$/.test(e.code) && c.revealed && last) { e.preventDefault(); choose((backEntry(c) ? backEntry(c).inner : drillNow().inner) ? null : PICKS[+e.code.slice(-1) - 1]); }
   else if (e.code === 'KeyH' && !c.revealed && c.hint < 3) { e.preventDefault(); ACT.hint(); }
   else if (e.code === 'KeyM') { e.preventDefault(); ACT.memo(); }
+  else if (e.code === 'KeyG') { e.preventDefault(); ACT.mapGo?.(); }
   else if (e.code === 'KeyZ' && canBack()) { e.preventDefault(); ACT.back(); }
   else if (e.code === 'KeyR' && c.revealed) { e.preventDefault(); retry(e.shiftKey); }
 }

@@ -75,7 +75,7 @@ export function toast(msg, ms = 3500) {
 export function tabsHtml(on) {
   const t = (id, label, sub) => `<button data-act="go" data-to="${id}" class="${on === id ? 'on' : ''}"${on === id ? ' aria-current="page"' : ''}>${label}${sub ? '<small>' + esc(sub) + '</small>' : ''}</button>`;
   const cur = S.sess && S.card ? '이어서' : '';
-  return `<div class="wrap">${t('today', '오늘')}${t('card', '카드', cur)}${t('pick', '골라 보기')}</div>`;
+  return `<div class="wrap">${t('today', '오늘')}${t('card', '카드', cur)}${t('pick', '골라 보기')}${t('map', '지도')}</div>`; // 지도 탭(2026-12-17)
 }
 export function showTabs(on) {
   const el = document.getElementById('tabs');

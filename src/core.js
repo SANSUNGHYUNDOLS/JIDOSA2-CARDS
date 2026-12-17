@@ -515,3 +515,40 @@ export function withSub(n0, si, v) {
 export const notePics = n => [...(n?.pics || []), ...Object.values(n?.subs || {}).flatMap(s => s?.pics || [])].filter(p => p?.id);
 /** 어느 물음이든 내 메모·항목 메모·고친 힌트가 있나(골라 보기 '내 메모' 묶음). */
 export const noteAny = n => !!n && (subHasNote(noteSub(n, 0)) || Object.keys(n.subs || {}).some(k => subHasNote(noteSub(n, +k))) || Object.values(n.items || {}).some(Boolean) || Object.keys(n.hints || {}).length > 0);
+
+/* ---------- 지도(07번 '건설안전 뼈대 지도'를 앱 안으로, 2026-12-17 사용자 '만들어') ---------- */
+/** 문항 번호(등급 포함)의 앱 열쇠(등급 뺀 번호). 기록과 같은 열쇠라 등급이 바뀌어도 이어진다. */
+export const keyOfNo = no => { const s = String(no || ''); return s.slice(s.indexOf('-') + 1); };
+/**
+ * 지도 배치(skel: 한 줄에 한 가지, 부모가 먼저, 형제 순서 = 공사·조문 순서)를 나무로 만든다.
+ * 문항 가지 id는 'q:' + 열쇠로 바꿔(등급이 바뀌어도 보던 자리가 이어지게) key를 단다. 부모가 없는 가지는 버린다.
+ * 가지마다 kids(배열 순서), depth, side(1 오른쪽·-1 왼쪽, 아래로 물려받음), ci(묶음 색, 아래로 물려받음).
+ */
+export function skelTree(arr) {
+  const N = {}, list = [], ren = {};
+  for (const n0 of Array.isArray(arr) ? arr : []) {
+    if (!n0 || typeof n0.id !== 'string' || !n0.t) continue;
+    const n = Object.assign({}, n0, {kids: []});
+    if (n.t === 'q') { n.key = keyOfNo(n.no); ren[n0.id] = n.id = 'q:' + n.key; }
+    if (n.p && ren[n.p]) n.p = ren[n.p];
+    if ((n.p && !N[n.p]) || N[n.id]) continue;
+    const p = N[n.p];
+    if (p) p.kids.push(n.id);
+    n.depth = p ? p.depth + 1 : 0;
+    n.side = n.side || (p ? p.side : 0);
+    n.ci = n.ci || (p ? p.ci : 0);
+    N[n.id] = n; list.push(n);
+  }
+  return {N, list};
+}
+/** 가지 아래 문항 열쇠(지도 순서, 기출 가지는 빠짐). */
+export function branchKeys(N, id) {
+  const out = [], walk = n => { if (!n) return; if (n.t === 'q') out.push(n.key); for (const k of n.kids) walk(N[k]); };
+  walk(N[id]);
+  return out;
+}
+/** 지도 가지의 회독 표시: nd = 공부한 날 수, b = 마지막으로 고른 시간 구분(later 2일 이상·tmr 1일·now 하루 안·none 안 봄). */
+export function mapMark(rec) {
+  if (isNewRec(rec)) return {nd: 0, b: 'none'};
+  return {nd: daysOf(rec).nd, b: bucketOf(Number.isFinite(rec.p) ? rec.p : null) || 'etc'};
+}

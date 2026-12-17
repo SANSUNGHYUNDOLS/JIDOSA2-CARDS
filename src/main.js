@@ -1,4 +1,4 @@
-/* 앱 시작, 화면 이동(#today #card #pick #settings), 공통 사건, 오프라인 띠, 새 판 띠. */
+/* 앱 시작, 화면 이동(#today #card #pick #map #settings), 공통 사건, 오프라인 띠, 새 판 띠. */
 import * as C from './core.js';
 import * as store from './store.js';
 import {st} from './store.js';
@@ -9,6 +9,7 @@ import * as cardM from './card.js';
 import {renderPick} from './pick.js';
 import {renderSettings, VER} from './settings.js';
 import './tapout.js'; // 손글씨 판·타이핑 칸 바깥 톡 → 떠올리기
+import {renderMap, mapData, mapKey} from './map.js'; // 지도 탭(2026-12-17)
 
 document.documentElement.dataset.fs = pref.get('fs', 0);
 { const th = pref.get('theme', 'auto'); if (th !== 'auto') document.documentElement.dataset.theme = th; }
@@ -27,8 +28,10 @@ export function render() {
   if (!st.user) return renderLogin();
   if (S.sheet && !document.getElementById('sheet').hidden) {} // 창은 그대로 둔다
   const h = (location.hash || '#today').slice(1);
+  document.body.classList.toggle('mapon', h === 'map'); // 지도는 화면 가득(페이지는 안 넘김)
   if (h === 'card') { if (S.card) renderCard(); else if (S.sess) renderEnd(); else renderCard(); }
   else if (h === 'pick') renderPick();
+  else if (h === 'map') renderMap();
   else if (h === 'settings') renderSettings();
   else renderToday();
 }
@@ -47,8 +50,9 @@ function onData(kind) {
   if (S.sheet) return;
   if (S.view === 'card' && S.card) return;
   if (S.view === 'pick' && kind !== 'bank' && kind !== 'ready') return; // 고르는 중에는 목록을 흔들지 않는다
+  if (S.view === 'map' && kind !== 'bank' && kind !== 'ready') return mapData(); // 지도는 보던 자리 그대로, 가지 회독 표시만
   if (S.view === 'settings' && (document.activeElement?.matches('input,textarea,select') || !['bank', 'ready', 'app'].includes(kind))) return;
-  if (['today', 'end', 'settings', 'pick', 'card', 'boot', 'login'].includes(S.view) || kind === 'bank' || kind === 'ready') render();
+  if (['today', 'end', 'settings', 'pick', 'card', 'map', 'boot', 'login'].includes(S.view) || kind === 'bank' || kind === 'ready') render();
 }
 /* 저장·받기 실패는 화면에 알린다(같은 글은 15초에 한 번). */
 let lastErrMsg = '', lastErrAt = 0;
@@ -95,6 +99,7 @@ document.addEventListener('submit', async e => {
 });
 document.addEventListener('keydown', e => {
   if (S.sheet) { if (e.key === 'Escape') { if (S.sheet === 'memo') ACT.memoClose(); else closeSheet(); } return; }
+  if (S.view === 'map') return mapKey(e);
   cardKey(e);
 });
 ACT.sheetClose = () => closeSheet();

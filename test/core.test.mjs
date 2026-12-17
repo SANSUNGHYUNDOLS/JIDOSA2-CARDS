@@ -417,3 +417,29 @@ test('공통 문항 두문자·핵심어: "규칙 …"·"지침 …" 조각도 �
   assert.equal(C.mnemOf(Q('S-콘크리트-지콘-17-01'), 0, '규칙형'), '공통 5 점감보양편');
   assert.equal(C.mnemOf(Q('A-가설-규-23-01'), 0, '지침형'), '공통 견(외력)경안계(30도·7m) / [지] 정폭목지발장못'); // 예전 표시는 그대로(2026-12-16 공통 두문자 형별 셋팅 값)
 });
+
+test('지도(2026-12-17): 문항 파일의 skel로 가지 나무, 가지 아래 문항, 회독 표시', () => {
+  assert.equal(C.keyOfNo('S-가설-규-59-01'), '가설-규-59-01');
+  assert.ok(Array.isArray(bank.skel), '시험 문항 파일에 skel이 있어야 함');
+  const {N, list} = C.skelTree(bank.skel);
+  assert.equal(list.length, bank.skel.length);
+  const qs = list.filter(n => n.t === 'q');
+  assert.equal(qs.length, QS.length);
+  assert.deepEqual(new Set(qs.map(n => n.key)), new Set(QS.map(q => q.key)));
+  assert.ok(qs.every(n => n.id === 'q:' + n.key && N[n.p] && N[n.p].kids.includes(n.id)));
+  const all = C.branchKeys(N, list[0].id);
+  assert.equal(all.length, QS.length); assert.equal(new Set(all).size, QS.length);
+  for (const c of list.filter(n => n.t === 'c')) assert.deepEqual(new Set(C.branchKeys(N, c.id)), new Set(QS.filter(q => q.ch.n === c.num).map(q => q.key)), c.num + '장');
+  // 기출 가지(x)는 풀 문항이 아님, 고아·겹친 가지는 빠짐
+  const t = C.skelTree([{id: 'r', t: 'r'}, {id: 's', p: 'r', t: 's'}, {id: 'a', p: 's', t: 'q', no: 'S-x-1'}, {id: 'x1', p: 's', t: 'x'}, {id: 'b', p: 'r', t: 'q', no: 'A-y-2'}, {id: 'o', p: 'zz', t: 'q', no: 'B-z-3'}, {id: 's', p: 'r', t: 's'}]);
+  assert.deepEqual(t.list.map(n => n.id), ['r', 's', 'q:x-1', 'x1', 'q:y-2']);
+  assert.deepEqual(C.branchKeys(t.N, 'r'), ['x-1', 'y-2']);
+  assert.deepEqual(C.branchKeys(t.N, 's'), ['x-1']);
+  assert.equal(t.N['q:x-1'].depth, 2);
+  // 회독 표시: 안 봄 = 회색, 마지막 고른 시간 = 색(하루 안 빨강·1일 주황·2일 이상 파랑)
+  assert.deepEqual(C.mapMark(null), {nd: 0, b: 'none'});
+  const r = (p, days) => ({reps: days.length, p, hist: days.map(d => ({d, p}))});
+  assert.deepEqual(C.mapMark(r(10, ['2026-12-15'])), {nd: 1, b: 'now'});
+  assert.deepEqual(C.mapMark(r(1440, ['2026-12-15', '2026-12-16'])), {nd: 2, b: 'tmr'});
+  assert.deepEqual(C.mapMark(r(4320, ['2026-12-14', '2026-12-15', '2026-12-17'])), {nd: 3, b: 'later'});
+});

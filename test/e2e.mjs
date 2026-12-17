@@ -706,6 +706,7 @@ await step('17. 내 메모: 없으면 입력·저장하면 보기 화면(글머�
   await tap(pB, '[data-act=memoSave]'); await pB.waitForSelector('[data-act=memoEdit]');
   await waitFor(pA, k => window.__jd.st.notes[k] && !(window.__jd.st.notes[k].pics || []).length, qPic.key, 15000);
   await waitFor(pB, () => window.__jd.store.pending() === 0, null, 20000);
+  for (let i = 0; i < 20 && (await listDocs(UID, 'pic')).length; i++) await sleep(250); // 그림 문서는 메모 쓰기가 서버에 닿은 뒤 지움(조금 늦게 사라짐)
   assert(!(await listDocs(UID, 'pic')).length, '뺀 그림 문서가 남음');
   await tap(pB, '[data-act=memoClose]');
   return `그림 ${W}×${H} webp ${Math.round(bytes.length / 1024)}KB(원본 3000×2000 PNG ${Math.round(fs.statSync(f1).size / 1024)}KB) · 보기·수정·취소 · B에 보임 · 백업·복원 · B에서 빼면 지워짐 / ${cmp}`;
@@ -1033,6 +1034,162 @@ await step('23. 골라 보기 N회독 남은 문항: 자동 회독(가장 적은
   await pA.screenshot({path: OUT + '/e23-round-412.png'});
   await tap(pA, '[data-act=preset]'); await J(pA, () => localStorage.removeItem('jd.pickRound')); await go(pA, '#today');
   return `자동 ${ta.auto}회독 남은 ${ta.left}문항 = 전체 − 막대, 3회독 고름(기억) ${tb.left}문항·순서 맞음, 풀기 제목·순서, 현황 줄 10개 칸 맞춤(높이 ${lay.h}px), ${other}회독 줄 → 고정, ${tc.auto}회독 줄 → 자동`;
+});
+
+/** 지도 가지 누르기: 그 가지에서 다른 것에 안 가린 점(무대 안)을 찾아 누른다. */
+async function mapTap(page, id) {
+  const pt = await J(page, id => {
+    const e = document.querySelector(`#mnodes [data-id="${CSS.escape(id)}"]`); if (!e) return null;
+    const r = e.getBoundingClientRect();
+    for (const fx of [0.5, 0.3, 0.7, 0.15, 0.85]) for (const fy of [0.5, 0.3, 0.7]) {
+      const x = r.left + r.width * fx, y = r.top + r.height * fy;
+      if (document.elementFromPoint(x, y)?.closest('.n') === e) return {x, y};
+    }
+    return {miss: true, r: [r.left, r.top, r.width, r.height].map(Math.round)};
+  }, id);
+  if (!pt || pt.miss) throw new Error('지도 가지를 누를 수 없음 ' + id + ' ' + JSON.stringify(pt));
+  await page.mouse.click(pt.x, pt.y); await sleep(60);
+}
+/** 지금 보이고 누를 수 있는 가지 id(선택자에 맞는 것 중). */
+const mapVisible = (page, sel) => J(page, sel => [...document.querySelectorAll('#mnodes ' + sel)].filter(e => { const r = e.getBoundingClientRect(); return [0.5, 0.3, 0.7].some(f => document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2)?.closest('.n') === e); }).map(e => e.dataset.id), sel);
+const mapLook = page => J(page, () => ({
+  crumbs: [...document.querySelectorAll('#mcrumbs button')].map(b => b.textContent), ids: [...document.querySelectorAll('#mnodes .n')].map(e => e.dataset.id),
+  focus: document.querySelector('#mnodes .n.focus')?.dataset.id || '', pin: document.querySelector('#mnodes .n.pin')?.dataset.id || '', sel: document.querySelector('#mnodes .n.sel')?.dataset.id || '',
+  card: document.getElementById('mcard')?.hidden === false, cardText: document.getElementById('mcard').textContent, solve: document.querySelector('[data-act=mapSolveB]')?.textContent || '',
+  masked: document.querySelectorAll('#mnodes .n.mask').length, info: document.getElementById('minfo').textContent}));
+const brCount = (page, id) => J(page, id => { const {C, st} = window.__jd, {N} = C.skelTree(st.skel); return C.branchKeys(N, id).filter(k => st.qmap[k]).length; }, id);
+const mapFind = async (page, qs) => { await page.click('#mq', {count: 3}); await page.keyboard.press('Backspace'); await page.type('#mq', qs); await waitFor(page, () => document.getElementById('mresults')?.hidden === false && document.querySelector('#mresults button')); };
+
+await step('24. 지도: 아래 탭 넷째, 가지 누르면 펼침·경로 줄·이 가지 풀기 N문항, 문항 카드(앱 정답·한 줄 정답·이 문항 풀기), 찾기, 가리기(띠·정답 보기), 카드 위 지도(G: 정답 전 강조만·정답 뒤 카드까지)·카드 이어서, 회독 표시, 가지 풀기 순서, 폭 360·700·1280, 지도 없는 파일 안내', async () => {
+  await pA.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]); // 움직임 없이 바로 자리 잡게(시험만)
+  await pA.setViewport({width: 1280, height: 800});
+  await go(pA, '#today'); await pA.waitForSelector('#tabs [data-to=map]');
+  const tabs = await J(pA, () => [...document.querySelectorAll('#tabs button')].map(b => b.dataset.to).join());
+  assert(tabs === 'today,card,pick,map', '아래 탭 ' + tabs);
+  await tap(pA, '#tabs [data-to=map]'); await waitFor(pA, () => location.hash === '#map' && document.querySelector('#mnodes .n[data-id=r]'));
+  let m = await mapLook(pA);
+  assert(m.crumbs.join() === '전체' && m.focus === 'r' && ['h1', 'h2', 'g1'].every(i => m.ids.includes(i)) && !m.ids.some(i => i.startsWith('q:')) && /공사 흐름/.test(m.info), '처음 지도 ' + JSON.stringify([m.crumbs, m.focus, m.ids.slice(0, 16)]));
+  // 묶음 → 장: 누르면 펼쳐지고 경로 줄·이 가지 풀기 N문항
+  await mapTap(pA, 'g1'); await waitFor(pA, () => document.querySelector('#mnodes .n.focus')?.dataset.id === 'g1');
+  m = await mapLook(pA); const ng1 = await brCount(pA, 'g1');
+  const lab = id => J(pA, id => { const {C, st} = window.__jd, t = C.skelTree(st.skel).N, a = []; let n = t[id]; while (n) { a.unshift(n.id === 'r' ? '전체' : n.l); n = t[n.p]; } return a.join('›'); }, id); // 경로 줄 = 중심부터 그 가지까지
+  assert(m.crumbs.join('›') === await lab('g1') && m.ids.includes('c1') && m.solve === `이 가지 풀기 ${ng1}문항`, '묶음 ' + JSON.stringify([m.crumbs, m.solve, ng1]));
+  await mapTap(pA, 'c1'); await waitFor(pA, () => document.querySelector('#mnodes .n.focus')?.dataset.id === 'c1');
+  m = await mapLook(pA); const nc1 = await brCount(pA, 'c1');
+  const qn = await mapVisible(pA, '.t-q');
+  assert(m.crumbs.join('›') === await lab('c1') && qn.length > 0 && /흐름/.test(m.info) && m.solve === `이 가지 풀기 ${nc1}문항`, '장 ' + JSON.stringify([m.crumbs, qn.length, m.solve, nc1]));
+  // 문항 가지 → 카드(앱 문항 데이터): 번호·주제·한 줄 정답(kword)·'이 문항 풀기'
+  await mapTap(pA, qn[0]); await waitFor(pA, () => document.getElementById('mcard')?.hidden === false);
+  const cd = await J(pA, id => { const k = id.slice(2), el = document.getElementById('mcard'), q = window.__jd.st.qmap[k]; return {t: el.textContent, solve: !!el.querySelector(`[data-act=mapSolveQ][data-k="${k}"]`), kw: q.kword, no: q.no, topic: q.topic, sel: document.querySelector('#mnodes .n.sel')?.dataset.id}; }, qn[0]);
+  assert(cd.solve && cd.t.includes(cd.no) && cd.t.includes(cd.topic) && (!cd.kw || (cd.t.includes('한 줄 정답') && cd.t.includes(cd.kw))) && cd.sel === qn[0], '문항 카드 ' + JSON.stringify({...cd, t: cd.t.slice(0, 160)}));
+  await pA.keyboard.press('Escape'); await waitFor(pA, () => document.getElementById('mcard')?.hidden === true); // Esc: 카드 닫기
+  await pA.keyboard.press('Escape'); await waitFor(pA, () => document.querySelector('#mnodes .n.focus')?.dataset.id === 'g1'); // 한 번 더: 윗가지로
+  // 찾기: 문항 번호 → 첫 결과가 그 문항, Enter → 그 문항 카드
+  const qS = take(q => q.subs.length === 1 && q.kind !== '공통' && !q.passage);
+  await mapFind(pA, qS.no);
+  const first = await J(pA, () => document.querySelector('#mresults button').dataset.id);
+  assert(first === 'q:' + qS.key, '찾기 첫 결과 ' + first);
+  await pA.keyboard.press('Enter');
+  await waitFor(pA, k => document.getElementById('mcard')?.hidden === false && document.querySelector('#mnodes .n.sel')?.dataset.id === 'q:' + k && document.getElementById('mresults')?.hidden === true, qS.key);
+  // 가리기: 경로 밖 가지는 노란 띠, 카드는 '정답 보기', 띠를 누르면 그 가지만 보임
+  await tap(pA, '[data-act=mapHide]');
+  m = await mapLook(pA);
+  const hid = await J(pA, () => ({rev: !!document.querySelector('#mcard [data-act=mapReveal]'), pressed: document.querySelector('[data-act=mapHide]').getAttribute('aria-pressed')}));
+  assert(m.masked > 0 && hid.rev && hid.pressed === 'true' && !m.cardText.includes('한 줄 정답'), '가리기 ' + JSON.stringify([m.masked, hid]));
+  const mk = (await mapVisible(pA, '.n.mask'))[0];
+  await mapTap(pA, mk); await waitFor(pA, id => !document.querySelector(`#mnodes [data-id="${CSS.escape(id)}"]`).classList.contains('mask'), mk);
+  await tap(pA, '#mcard [data-act=mapReveal]'); await waitFor(pA, () => !document.querySelector('#mcard [data-act=mapReveal]') && /한 줄 정답/.test(document.getElementById('mcard')?.textContent || ''));
+  // '이 문항 풀기' → 그 문항 하나. 정답 전 G → 지도(그 문항 강조, 카드는 안 엶), '카드 이어서' → 그대로
+  const before = (await rec(pA, qS.key))?.reps || 0;
+  await tap(pA, '#mcard [data-act=mapSolveQ]');
+  await waitFor(pA, k => window.__jd.S.view === 'card' && window.__jd.S.sess?.kind === 'one' && window.__jd.S.card?.key === k, qS.key); await cardReady(pA);
+  await J(pA, () => document.activeElement?.blur()); await pA.keyboard.press('KeyG');
+  await waitFor(pA, k => location.hash === '#map' && document.querySelector('#mnodes .n.pin')?.dataset.id === 'q:' + k, qS.key);
+  m = await mapLook(pA);
+  const par = await J(pA, k => { const {C, st} = window.__jd; return C.skelTree(st.skel).N['q:' + k].p; }, qS.key);
+  const cont = await J(pA, () => document.querySelector('#tabs [data-to=card]').textContent);
+  assert(!m.card && m.focus === par && m.pin === 'q:' + qS.key && cont.includes('이어서'), '정답 전 지도 ' + JSON.stringify([m.card, m.focus, par, m.pin, cont]));
+  await tap(pA, '#tabs [data-to=card]'); await cardReady(pA);
+  assert(await J(pA, k => window.__jd.S.card.key === k && !window.__jd.S.card.revealed, qS.key), '이어서 문항');
+  // 정답 연 뒤 위 막대 '지도' → 지도 카드까지(가리기여도 정답 보임), 이어서 → 정답 열린 채
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  await tap(pA, 'header [data-act=mapGo]');
+  await waitFor(pA, k => location.hash === '#map' && document.getElementById('mcard')?.hidden === false && document.querySelector('#mnodes .n.sel')?.dataset.id === 'q:' + k, qS.key);
+  const cd2 = await J(pA, () => ({rev: !!document.querySelector('#mcard [data-act=mapReveal]'), t: document.getElementById('mcard').textContent}));
+  assert(!cd2.rev && cd2.t.includes('한 줄 정답'), '정답 뒤 지도 카드 ' + JSON.stringify({rev: cd2.rev, t: cd2.t.slice(0, 120)}));
+  await tap(pA, '#tabs [data-to=card]');
+  await waitFor(pA, k => window.__jd.S.view === 'card' && window.__jd.S.card?.key === k && window.__jd.S.card.revealed && document.querySelector('[data-act=pick]'), qS.key);
+  await tap(pA, pickSel('1일')); await waitFor(pA, ([k, b]) => (window.__jd.st.recs[k]?.reps || 0) > b, [qS.key, before]);
+  // 회독 표시: 숫자 = 회독, 색 = 마지막 고른 시간(1일 주황)
+  await go(pA, '#map'); await waitFor(pA, k => document.querySelector(`#mnodes [data-id="q:${k}"]`), qS.key);
+  await tap(pA, '[data-act=mapHide]'); await waitFor(pA, () => !document.querySelector('#mnodes .n.mask'));
+  const bd = await J(pA, k => { const e = document.querySelector(`#mnodes [data-id="q:${k}"]`), b = e.querySelector('.rd'), mk = window.__jd.C.mapMark(window.__jd.st.recs[k]); return {txt: b?.textContent, cls: b?.className, mk, lab: e.getAttribute('aria-label')}; }, qS.key);
+  assert(bd.mk.b === 'tmr' && bd.mk.nd >= 1 && bd.txt === String(bd.mk.nd) && bd.cls.includes('rd-tmr') && bd.lab.includes(bd.mk.nd + '회독'), '회독 표시 ' + JSON.stringify(bd));
+  // '이 가지 풀기'(그 문항의 장): 가지 아래 문항 전부, 묶음 이름 = 장 이름, 오늘 본 문항은 맨 뒤
+  await tap(pA, '#mcard [data-act=mapClose]');
+  const cid = await J(pA, () => [...document.querySelectorAll('#mcrumbs [data-act=mapFocus]')].map(b => b.dataset.id).find(i => /^c\d+$/.test(i)));
+  await tap(pA, `#mcrumbs [data-id="${cid}"]`); await waitFor(pA, c => document.querySelector('#mnodes .n.focus')?.dataset.id === c, cid);
+  const want = await J(pA, c => { const {C, st} = window.__jd, t = C.skelTree(st.skel); return {keys: C.branchKeys(t.N, c), title: t.N[c].l}; }, cid);
+  await tap(pA, '[data-act=mapSolveB]');
+  await waitFor(pA, () => window.__jd.S.view === 'card' && window.__jd.S.sess?.kind === 'pick' && window.__jd.S.card);
+  const ss = await J(pA, () => ({keys: window.__jd.S.sess.keys, title: window.__jd.S.sess.title}));
+  assert(ss.title === want.title && ss.keys.length === want.keys.length && new Set(ss.keys).size === want.keys.length && want.keys.every(k => ss.keys.includes(k)) && ss.keys.at(-1) === qS.key,
+    '가지 풀기 ' + JSON.stringify([ss.title, want.title, ss.keys.length, want.keys.length, ss.keys.at(-1), qS.key]));
+  // 폭 360·700·1280: 넘침 없음, 지도 아래 = 탭 위, 카드는 좁으면 아래에서·넓으면 오른쪽 칸, 고른 문항 가지는 카드에 안 가림
+  const lays = [];
+  for (const w of [360, 700, 1280]) {
+    await pA.setViewport({width: w, height: w === 360 ? 740 : 800});
+    await go(pA, '#map'); await waitFor(pA, () => document.querySelector('#mnodes .n'));
+    await mapFind(pA, qS.no); await pA.keyboard.press('Enter');
+    await waitFor(pA, k => document.getElementById('mcard')?.hidden === false && document.querySelector('#mnodes .n.sel')?.dataset.id === 'q:' + k, qS.key); await sleep(100);
+    const L = await J(pA, () => {
+      const R = el => { const r = el.getBoundingClientRect(); return {l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), w: Math.round(r.width)}; };
+      return {W: innerWidth, c: R(document.getElementById('mcard')), v: R(document.querySelector('.mapv')), tabs: R(document.getElementById('tabs')), st: R(document.getElementById('mstage')), s: R(document.querySelector('#mnodes .n.sel'))};
+    });
+    const ov = await overflow(pA);
+    assert(!ov.length, `폭 ${w} 넘침 ` + ov.join());
+    assert(Math.abs(L.v.b - L.tabs.t) <= 1, `폭 ${w} 지도 아래와 탭 ` + JSON.stringify([L.v, L.tabs]));
+    if (w >= 900) assert(L.c.r === L.W && L.c.w <= 440 && L.s.r <= L.c.l + 1 && L.s.l >= L.st.l, `폭 ${w} 카드 오른쪽 칸 ` + JSON.stringify(L));
+    else assert(L.c.l === 0 && L.c.w === L.W && L.c.b === L.v.b && L.s.b <= L.c.t + 1 && L.s.t >= L.st.t && L.s.l >= 0 && L.s.r <= L.W, `폭 ${w} 카드 아래 ` + JSON.stringify(L));
+    await pA.screenshot({path: OUT + `/e24-map-${w}.png`});
+    if (w === 1280) { await pA.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}, {name: 'prefers-color-scheme', value: 'dark'}]); await sleep(150); await pA.screenshot({path: OUT + '/e24-map-dark-1280.png'}); await pA.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}, {name: 'prefers-color-scheme', value: 'light'}]); }
+    lays.push(w + ':' + (w >= 900 ? '오른쪽 ' + L.c.w : '아래 ' + (L.c.b - L.c.t)) + 'px');
+    await tap(pA, '#mcard [data-act=mapClose]');
+  }
+  // 설정에 '지도 있음', 지도 없는 문항 파일이면 안내와 설정 단추
+  await go(pA, '#settings'); await waitFor(pA, () => /지도 있음/.test(document.getElementById('bank')?.textContent || ''));
+  await go(pA, '#map'); await waitFor(pA, () => document.querySelector('#mnodes .n'));
+  const no = await J(pA, () => { const {st, render} = window.__jd, sk = st.skel; st.skel = null; render(); const t = document.querySelector('.mapv').textContent, b = !!document.querySelector('.mapv [data-to=settings]'); st.skel = sk; render(); return {t, b, back: !!document.querySelector('#mnodes .n')}; });
+  assert(no.t.includes('이 문항 파일에는 지도가 없어요') && no.b && no.back, '지도 없는 파일 ' + JSON.stringify(no));
+  await pA.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'no-preference'}]);
+  await pA.setViewport({width: 412, height: 900}); await go(pA, '#today');
+  return `탭 넷째, 묶음 ${ng1}·장 ${nc1}문항, 카드·찾기·Esc, 가리기(띠 ${m.masked}개), G 정답 전 강조·정답 뒤 카드, 이어서, 회독 ${bd.mk.nd}(1일 주황), 가지 풀기 ${ss.keys.length}문항(오늘 본 것 맨 뒤), 카드 ${lays.join(' · ')}, 지도 없는 파일 안내`;
+});
+
+await step('25. 메모 자리: 카드 위 [나가기][지도][⋯][가](메모 없음), 정답 뒤 남은 물음 아래 막대 [메모][다시 풀기][다음 물음], 마지막 물음은 ↺ 다시 풀기 왼쪽 메모(폭 360 넘침 없음), M 키', async () => {
+  const qM2 = take(q => q.subs.length >= 2 && !q.passage && q.kind !== '공통');
+  const closeMemo = async () => { await tap(pA, (await pA.$('#sheet [data-act=memoCancel]')) ? '#sheet [data-act=memoCancel]' : '#sheet [data-act=memoClose]'); await waitFor(pA, () => !window.__jd.S.sheet); };
+  await pA.setViewport({width: 360, height: 740});
+  await open(pA, qM2.key);
+  const hd = await J(pA, () => [...document.querySelectorAll('header.top button')].map(b => b.dataset.act).join());
+  assert(hd === 'go,mapGo,sched,fs', '카드 위 ' + hd);
+  await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  const b1 = await J(pA, () => [...document.querySelectorAll('#bar .bb button')].map(b => b.dataset.act).join());
+  assert(b1 === 'memo,retry,nx', '남은 물음 막대 ' + b1);
+  await tap(pA, '#bar [data-act=memo]'); await waitFor(pA, () => window.__jd.S.sheet === 'memo'); await closeMemo();
+  for (let si = 1; si < qM2.subs.length; si++) {
+    await tap(pA, '#bar [data-act=nx]'); await waitFor(pA, s => window.__jd.S.card.si === s && !window.__jd.S.card.revealed, si);
+    await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
+  }
+  await pA.waitForSelector('#bar .sug .rtr');
+  const rt = await J(pA, () => { const bs = [...document.querySelectorAll('#bar .sug .rtr button')], r = bs.map(b => b.getBoundingClientRect()); return {acts: bs.map(b => b.dataset.act).join(), x: r.map(x => Math.round(x.left)), y: r.map(x => Math.round(x.top)), hdr: document.querySelectorAll('header.top [data-act=memo]').length}; });
+  assert(rt.acts === 'memo,retry,retryAll' && rt.x[0] < rt.x[1] && Math.abs(rt.y[0] - rt.y[1]) <= 2 && !rt.hdr, '마지막 물음 줄 ' + JSON.stringify(rt));
+  const ov = await overflow(pA); assert(!ov.length, '폭 360 넘침 ' + ov.join());
+  await pA.screenshot({path: OUT + '/e25-memo-360.png'});
+  await tap(pA, '#bar .rtr [data-act=memo]'); await waitFor(pA, () => window.__jd.S.sheet === 'memo'); await closeMemo();
+  await J(pA, () => document.activeElement?.blur()); await pA.keyboard.press('KeyM'); await waitFor(pA, () => window.__jd.S.sheet === 'memo'); await closeMemo();
+  await pA.setViewport({width: 412, height: 900}); await go(pA, '#today');
+  return `카드 위 ${hd}, 남은 물음 ${b1}, 마지막 물음 ${rt.acts}(한 줄), 폭 360 넘침 없음, M 키`;
 });
 
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });

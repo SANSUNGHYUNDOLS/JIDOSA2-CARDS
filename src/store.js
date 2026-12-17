@@ -17,7 +17,7 @@ export const st = {
   ready: {rec: false, note: false, ans: false, app: false},
   server: {rec: false, note: false, ans: false, app: false},
   pend: {rec: 0, note: 0, ans: 0, app: 0, bank: 0, pic: 0},
-  bankMeta: undefined, bankVer: '', qs: null, qmap: {}, bankState: 'wait', bankErr: '',
+  bankMeta: undefined, bankVer: '', qs: null, qmap: {}, bankState: 'wait', bankErr: '', skel: null, // skel: 지도 배치(문항 파일의 skel 칸, 없으면 null)
   online: navigator.onLine, lastErr: ''
 };
 let auth = null, db = null, unsub = [];
@@ -70,7 +70,7 @@ const toDb = (col, o) => col === 'ans' ? Object.assign({}, o, {list: (o.list || 
 function watch() {
   for (const k of Object.keys(st.ready)) { st.ready[k] = false; st.server[k] = false; }
   st.recs = {}; st.notes = {}; st.ans = {}; st.settingsRaw = null; st.drill = null;
-  st.bankMeta = undefined; st.bankVer = ''; st.qs = null; st.qmap = {}; st.bankState = 'wait';
+  st.bankMeta = undefined; st.bankVer = ''; st.qs = null; st.qmap = {}; st.bankState = 'wait'; st.skel = null;
   const map = {rec: 'recs', note: 'notes', ans: 'ans'};
   for (const col of ['rec', 'note', 'ans']) {
     unsub.push(onSnapshot(collection(...P(col)), {includeMetadataChanges: true}, snap => {
@@ -100,7 +100,7 @@ function watch() {
     const m = snap.exists() ? snap.data() : null;
     if (!m && snap.metadata.fromCache && st.bankMeta === undefined) { emit('pend'); return; } // 서버 답을 기다림
     st.bankMeta = m;
-    if (!m) { st.qs = null; st.bankVer = ''; st.bankState = 'none'; emit('bank'); return; }
+    if (!m) { st.qs = null; st.skel = null; st.bankVer = ''; st.bankState = 'none'; emit('bank'); return; }
     if (m.ver !== st.bankVer && st.bankState !== 'loading') loadBank(m);
     else emit('pend');
   }, err => { st.lastErr = err.code || String(err); st.bankState = 'error'; emit('bank'); }));
@@ -116,16 +116,24 @@ export const allReady = () => st.ready.rec && st.ready.note && st.ready.ans && s
 async function loadBank(m) {
   st.bankState = 'loading'; emit('bank');
   const col = collection(...P('bank'));
-  const pick = snap => snap.docs.map(d => d.data()).filter(d => d && d.ver === m.ver && d.n && typeof d.json === 'string');
+  const ok = d => d && d.ver === m.ver && typeof d.json === 'string';
+  // 장 문서(n)와 지도 문서(skel, 2026-12-17)를 같은 판(ver)으로 고른다
+  const pick = snap => { const all = snap.docs.map(x => ({id: x.id, d: x.data()})); return {ch: all.map(x => x.d).filter(d => ok(d) && d.n), sk: all.find(x => x.id === 'skel' && ok(x.d))?.d || null}; };
+  const needSk = (m.skel || 0) > 0;
   try {
-    let docs = [];
-    try { docs = pick(await getDocsFromCache(col)); } catch (e) {}
-    if (docs.length < m.chapters) docs = pick(await getDocs(col));
+    let got = {ch: [], sk: null};
+    try { got = pick(await getDocsFromCache(col)); } catch (e) {}
+    if (got.ch.length < m.chapters) got = pick(await getDocs(col));
+    else if (needSk && !got.sk) { try { got = pick(await getDocs(col)); } catch (e) {} } // 지도만 빠졌으면 받아 보고, 안 되면 지도 없이
+    const docs = got.ch;
     if (docs.length < m.chapters) throw new Error('장 ' + docs.length + '/' + m.chapters + '개만 받음');
     docs.sort((a, b) => a.n - b.n);
     const bank = {chapters: docs.map(d => ({part: d.part, gong: d.gong, title: d.title, desc: d.desc, questions: JSON.parse(d.json)}))};
     st.qs = flatten(bank); st.qmap = {};
     for (const q of st.qs) st.qmap[q.key] = q;
+    let skel = null;
+    if (got.sk) { try { const a = JSON.parse(got.sk.json); if (Array.isArray(a) && a.length) skel = a; } catch (e) {} }
+    st.skel = skel;
     st.bankVer = m.ver; st.bankState = 'ready'; st.bankErr = '';
   } catch (e) {
     st.bankState = st.online ? 'error' : 'offline'; st.bankErr = String(e?.message || e);
@@ -239,16 +247,24 @@ export async function importBank(text, name) {
     if (!Array.isArray(c.questions)) throw new Error('장 안에 questions가 없어요.');
     for (const q of c.questions) { if (!q?.no || !Array.isArray(q.subs) || !q.subs.length) throw new Error('문항 칸이 빠졌어요: ' + (q?.no || '?')); n++; }
   }
+  // 지도 배치(skel, 2026-12-17): 가지 배열. 있으면 bank/skel 문서 하나로(정답 글 없음, 약 80KB)
+  let skel = null;
+  if (j.skel != null) {
+    if (!Array.isArray(j.skel) || !j.skel.every(n => n && typeof n.id === 'string' && n.t)) throw new Error('지도(skel) 칸 모양이 맞지 않아요.');
+    skel = JSON.stringify(j.skel);
+    if (new TextEncoder().encode(skel).length > 900000) throw new Error('지도(skel)가 너무 커요.');
+  }
   const ver = await sha12(text), at = now();
   const batch = writeBatch(db);
+  if (skel) batch.set(doc(...P('bank', 'skel')), {ver, json: skel, at});
   j.chapters.forEach((c, i) => {
     const d = {ver, n: i + 1, part: c.part || '', gong: c.gong || '', title: c.title || '', desc: c.desc || '', json: JSON.stringify(c.questions), at};
     if (new TextEncoder().encode(JSON.stringify(d)).length > 1000000) throw new Error((i + 1) + '장이 1MB를 넘어요.');
     batch.set(doc(...P('bank', 'ch' + String(i + 1).padStart(2, '0'))), d);
   });
-  batch.set(doc(...P('bank', 'meta')), {ver, at, chapters: j.chapters.length, questions: n, name: String(name || '').slice(0, 120)});
+  batch.set(doc(...P('bank', 'meta')), {ver, at, chapters: j.chapters.length, questions: n, name: String(name || '').slice(0, 120), skel: skel ? j.skel.length : 0});
   const p = batch.commit().then(() => true, e => { fail('bank')(e); return false; }); // 오프라인이면 연결된 뒤에 끝난다
-  return {ver, chapters: j.chapters.length, questions: n, done: p};
+  return {ver, chapters: j.chapters.length, questions: n, skel: skel ? j.skel.length : 0, done: p};
 }
 
 /* ---------- 백업과 복원(3-5장) ---------- */
