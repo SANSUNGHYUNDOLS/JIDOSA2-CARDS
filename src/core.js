@@ -377,6 +377,69 @@ export function progressOf(qs, recs, set, nowMs) {
 }
 export const hm = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 
+/* ---------- 문항 파일을 다시 불러올 때 띄어쓰기만 바뀐 글(사용자 2026-12-18 '앱도 같이 고치기') ----------
+ * 정답 글이 바뀌면 기록의 fp가 달라져 '개정됨'이 붙고 다음에 풀 때 놓친 항목을 지운다. 항목 메모·놓친 항목은 글 앞 40자로 찾는다.
+ * 띄어쓰기만 바뀐 글은 같은 글로 보고, 불러오기 전 문항과 견주어 fp와 그 열쇠들을 새 글로 옮긴다. */
+const sq = s => String(s ?? '').replace(/\s+/g, '');
+const ANS_F = ['answer', 'extra', 'common', 'kyu', 'ji'];
+/** 두 문항의 정답 항목 글을 자리끼리 짝짓는다. same: 물음·칸·항목 수가 같고 모든 짝이 띄어쓰기만 다름. */
+function ansPairs(oq, nq) {
+  const os = oq.subs || [], ns = nq.subs || [], pairs = [];
+  let same = os.length === ns.length;
+  os.forEach((s, si) => {
+    for (const f of ANS_F) {
+      const a = s?.[f] || [], b = ns[si]?.[f] || [];
+      if (a.length !== b.length) { same = false; continue; }
+      a.forEach((x, k) => { pairs.push([x.t, b[k].t]); if (sq(x.t) !== sq(b[k].t)) same = false; });
+    }
+  });
+  return {pairs, same};
+}
+/** 열쇠 바꾸기(km: 옛 열쇠 → 새 열쇠). 같은 열쇠로 모이면 수는 더하고 글은 잇는다. 바뀐 것이 없으면 null. */
+function rekey(o, km) {
+  if (!o || typeof o !== 'object') return null;
+  let ch = false;
+  const out = {};
+  for (const [k, v] of Object.entries(o)) {
+    const k2 = km[k] || k;
+    if (k2 !== k) ch = true;
+    if (!(k2 in out)) out[k2] = v;
+    else if (typeof v === 'number' && typeof out[k2] === 'number') out[k2] += v;
+    else if (v && v !== out[k2]) out[k2] = out[k2] ? out[k2] + ' / ' + v : v;
+  }
+  return ch ? out : null;
+}
+/**
+ * 지금 문항(oqs)과 새 파일 문항(nqs, 둘 다 flatten한 것)을 견주어 옮길 기록·메모 문서.
+ * recs·notes: 열쇠 → 문서. 반환 {recs: [[열쇠, 문서]], notes: [[열쇠, 문서]], spaced: 정답 글이 띄어쓰기만 바뀐 문항 수}.
+ * 기록의 fp는 지금 문항 것과 같을 때만 옮긴다(이미 '개정됨'인 기록은 그대로). 저장 시각(at)은 1만 늦춘다
+ * (같은 문서는 늦은 쪽이 남는 규칙을 지나면서, 마지막으로 고친 때는 그대로).
+ */
+export function spaceMigrate(oqs, nqs, recs, notes) {
+  const om = {};
+  for (const q of oqs || []) om[q.key] = q;
+  const R = [], N = [];
+  let spaced = 0;
+  for (const nq of nqs || []) {
+    const oq = om[nq.key];
+    if (!oq) continue;
+    const {pairs, same} = ansPairs(oq, nq), ol = senLines(oq), nl = senLines(nq);
+    if (ol.length === nl.length) ol.forEach((x, k) => pairs.push([x.t, nl[k].t])); // 문장으로 풀기의 줄(놓친 항목 열쇠)
+    const km = {};
+    for (const [a, b] of pairs) if (a !== b && sq(a) === sq(b)) { const ka = String(a).slice(0, 40), kb = String(b).slice(0, 40); if (ka !== kb) km[ka] = kb; }
+    const ofp = fpOf(oq), nfp = fpOf(nq), sp = ofp !== nfp && same;
+    if (sp) spaced++;
+    const r = recs?.[nq.key];
+    if (r) {
+      const miss = rekey(r.miss, km), mv = sp && r.fp === ofp;
+      if (miss || mv) R.push([nq.key, Object.assign({}, r, miss ? {miss} : {}, mv ? {fp: nfp} : {}, {at: (r.at || 0) + 1})]);
+    }
+    const n = notes?.[nq.key], items = rekey(n?.items, km);
+    if (items) N.push([nq.key, Object.assign({}, n, {items, at: (n.at || 0) + 1})]);
+  }
+  return {recs: R, notes: N, spaced};
+}
+
 /* ---------- 오늘 할 것 ---------- */
 /** 오늘 반복 묶음이 오늘 것이면 돌려준다(날이 바뀐 묶음은 없는 것으로 본다). */
 export const drillOf = (drill, today) => (drill && drill.day === today && Array.isArray(drill.keys) && drill.round <= drill.rounds) ? drill : null;

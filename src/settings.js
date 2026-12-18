@@ -70,12 +70,15 @@ ACT.logout = () => { const n = pending();
 ACT.bankPick = () => { const i = $('#bankf'); i.value = ''; i.click(); };
 CHG.bankf = async el => {
   const f = el.files?.[0]; if (!f) return;
-  const msg = $('#bankmsg'); if (msg) msg.textContent = '읽는 중…';
+  const msg = $('#bankmsg');
+  // 지금 문항·기록을 받는 중이면 기다린다: 띄어쓰기만 바뀐 문항의 기록·메모를 옮기려면 둘 다 있어야 함(2026-12-18)
+  if (['wait', 'loading'].includes(st.bankState) || (st.bankMeta && !allReady())) { if (msg) msg.textContent = '지금 문항과 기록을 받는 중이에요. 잠시 뒤 다시 불러와 주세요.'; return; }
+  if (msg) msg.textContent = '읽는 중…';
   try {
     const r = await importBank(await f.text(), f.name);
-    if (msg) msg.textContent = r.questions + '문항(' + r.chapters + '장)' + (r.skel ? '과 지도' : '') + '를 저장했어요. 인터넷에 연결되어 있으면 곧 다른 기기에도 들어가요.';
+    if (msg) msg.textContent = r.questions + '문항(' + r.chapters + '장)' + (r.skel ? '과 지도' : '') + '를 저장했어요.' + (r.spaced ? ' 띄어쓰기만 바뀐 ' + r.spaced + '문항은 기록과 메모를 그대로 이어요.' : '') + ' 인터넷에 연결되어 있으면 곧 다른 기기에도 들어가요.';
     r.done.then(ok => { if (!ok) { const m2 = $('#bankmsg'); if (m2) m2.textContent = '문항 파일을 올리지 못했어요. 인터넷 연결을 확인하고 다시 불러와 주세요.'; } });
-    toast('문항 ' + r.questions + '개를 불러왔어요.');
+    toast('문항 ' + r.questions + '개를 불러왔어요.' + (r.spaced ? ' 띄어쓰기만 바뀐 ' + r.spaced + '문항은 기록과 메모를 그대로 이어요.' : ''), r.spaced ? 6000 : 3500);
   } catch (e) { if (msg) msg.textContent = '불러오지 못했어요: ' + (e?.message || e); }
 };
 

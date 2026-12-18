@@ -487,3 +487,43 @@ test('빈칸 문항 문장으로 풀기(2026-12-17): 문제 글·줄 정답·자
   const qb = B[0], r = C.applyPick(null, 1440, {q: qb, now: T('2026-12-18T10:00'), set: set0(), ck: C.checkTally(qb, C.SEN, {}, {0: true}), mode: C.SEN});
   assert.equal(r.hist.at(-1).mode, '문장'); assert.equal(r.hist.at(-1).need, qb.passage.length); assert.equal(r.reps, 1);
 });
+
+test('띄어쓰기만 바뀐 문항(2026-12-18): 다시 불러올 때 fp·놓친 항목·항목 메모 열쇠를 새 글로', () => {
+  const cp = o => JSON.parse(JSON.stringify(o)), sq = s => s.replace(/\s+/g, '');
+  const cut = t => t.replace(/^(.{1,38}?\S) (?=\S)/, '$1'); // 앞 40자 안의 띄어쓰기 하나를 뺌
+  const b2 = cp(bank), N = C.flatten(b2), nq = no => N.find(q => q.no === no);
+  const fit = t => cut(t) !== t && cut(t).slice(0, 40) !== t.slice(0, 40);
+  const used = new Set(), pick = f => { const q = QS.find(x => !used.has(x.no) && f(x)); assert.ok(q, '문항 없음'); used.add(q.no); return q; };
+  const qa = pick(q => !C.isCommon(q) && !C.isBlank(q) && q.subs.length === 1 && q.subs[0].answer?.length >= 2 && fit(q.subs[0].answer[0].t));
+  const qc = pick(q => C.isCommon(q) && q.subs[0].common?.length && fit(q.subs[0].common[0].t));
+  const qr = pick(q => !C.isCommon(q) && !C.isBlank(q) && q.subs[0].answer?.length >= 2);
+  const qs = pick(q => !C.isCommon(q) && !C.isBlank(q) && q.subs[0].answer?.length >= 3 && fit(q.subs[0].answer[0].t));
+  const qb = pick(q => C.isBlank(q) && (() => { const x = cp(q); x.passage[0] = cut(x.passage[0]); const a = C.senLines(q)[0].t, b = C.senLines(x)[0].t; return a !== b && sq(a) === sq(b) && a.slice(0, 40) !== b.slice(0, 40); })());
+  // 새 파일: qa·qc 띄어쓰기만, qb 지문 줄만, qr 글자 바뀜, qs 띄어쓰기 + 항목 하나 뺌
+  nq(qa.no).subs[0].answer[0].t = cut(qa.subs[0].answer[0].t);
+  nq(qc.no).subs[0].common[0].t = cut(qc.subs[0].common[0].t);
+  nq(qb.no).passage[0] = cut(qb.passage[0]);
+  nq(qr.no).subs[0].answer[0].t += '가';
+  nq(qs.no).subs[0].answer[0].t = cut(qs.subs[0].answer[0].t); nq(qs.no).subs[0].answer.pop();
+  const k40 = t => t.slice(0, 40), ka = k40(qa.subs[0].answer[0].t), ka2 = k40(nq(qa.no).subs[0].answer[0].t), kc = k40(qc.subs[0].common[0].t), kc2 = k40(nq(qc.no).subs[0].common[0].t);
+  const kb = k40(C.senLines(qb)[0].t), kb2 = k40(C.senLines(nq(qb.no))[0].t);
+  const R0 = (q, miss, at) => ({key: q.key, no: q.no, fp: C.fpOf(q), miss, at, reps: 2, hist: []});
+  const recs = {[qa.key]: R0(qa, {[ka]: 2, 다른: 1}, 100), [qc.key]: R0(qc, {[kc]: 1}, 5), [qb.key]: R0(qb, {[kb]: 1}, 7), [qr.key]: R0(qr, {[k40(qr.subs[0].answer[0].t)]: 1}, 9), [qs.key]: R0(qs, {}, 3)};
+  const notes = {[qa.key]: {key: qa.key, items: {[ka]: '내 항목 메모'}, memo: '그대로', at: 50}, [qc.key]: {key: qc.key, items: {[kc]: '공통 메모', [kc2]: '새 글 메모'}, at: 1}};
+  const res = C.spaceMigrate(QS, N, recs, notes), RM = Object.fromEntries(res.recs), NM = Object.fromEntries(res.notes);
+  assert.equal(res.spaced, 2); // qa·qc(qb는 정답 글 그대로, qr·qs는 내용·모양이 바뀜)
+  assert.equal(RM[qa.key].fp, C.fpOf(nq(qa.no))); assert.notEqual(C.fpOf(qa), C.fpOf(nq(qa.no)));
+  assert.deepEqual(RM[qa.key].miss, {[ka2]: 2, 다른: 1}); assert.equal(RM[qa.key].at, 101); assert.equal(RM[qa.key].reps, 2);
+  assert.deepEqual(NM[qa.key].items, {[ka2]: '내 항목 메모'}); assert.equal(NM[qa.key].memo, '그대로'); assert.equal(NM[qa.key].at, 51);
+  assert.equal(RM[qc.key].fp, C.fpOf(nq(qc.no))); assert.deepEqual(RM[qc.key].miss, {[kc2]: 1});
+  assert.deepEqual(NM[qc.key].items, {[kc2]: '공통 메모 / 새 글 메모'}); // 같은 열쇠로 모이면 잇는다
+  assert.equal(RM[qb.key].fp, C.fpOf(qb)); assert.deepEqual(RM[qb.key].miss, {[kb2]: 1}); // 문장 줄 열쇠만
+  assert.ok(!RM[qr.key] && !RM[qs.key], '내용·모양이 바뀐 문항은 그대로(개정됨)');
+  // 옮긴 기록으로 다음에 풀면 놓친 항목이 남고, 옮기지 않은 문항(qr)은 지워진다(예전 규칙)
+  const ctx = q => ({q, now: T('2026-12-19T10:00'), set: set0(), ck: null, hint: false, ai: false, mode: ''});
+  assert.deepEqual(C.applyPick(RM[qa.key], {day: 1}, ctx(nq(qa.no))).miss, {[ka2]: 2, 다른: 1});
+  assert.deepEqual(C.applyPick(recs[qr.key], {day: 1}, ctx(nq(qr.no))).miss, {});
+  // 같은 파일을 다시 불러오면 옮길 것 없음
+  const again = C.spaceMigrate(QS, C.flatten(cp(bank)), recs, notes);
+  assert.equal(again.recs.length + again.notes.length + again.spaced, 0);
+});

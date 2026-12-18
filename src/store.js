@@ -4,7 +4,7 @@ import {initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, sign
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, doc, collection, onSnapshot,
   setDoc, deleteDoc, getDoc, getDocFromCache, getDocsFromCache, getDocs, writeBatch, terminate, clearIndexedDbPersistence, Bytes} from 'firebase/firestore';
 import {CONFIG} from './config.js';
-import {b64u, flatten, notePics} from './core.js';
+import {b64u, flatten, notePics, spaceMigrate} from './core.js';
 import {now} from './clock.js';
 
 export const EMU = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -254,6 +254,8 @@ export async function importBank(text, name) {
     skel = JSON.stringify(j.skel);
     if (new TextEncoder().encode(skel).length > 900000) throw new Error('지도(skel)가 너무 커요.');
   }
+  // 지금 문항(불러오기 전). 띄어쓰기만 바뀐 정답 글의 기록·메모를 새 글로 옮기는 데 쓴다(2026-12-18). 기록을 다 받기 전이면 부르는 쪽이 막는다.
+  const oldQs = st.bankState === 'ready' && allReady() ? st.qs : null;
   const ver = await sha12(text), at = now();
   const batch = writeBatch(db);
   if (skel) batch.set(doc(...P('bank', 'skel')), {ver, json: skel, at});
@@ -263,8 +265,17 @@ export async function importBank(text, name) {
     batch.set(doc(...P('bank', 'ch' + String(i + 1).padStart(2, '0'))), d);
   });
   batch.set(doc(...P('bank', 'meta')), {ver, at, chapters: j.chapters.length, questions: n, name: String(name || '').slice(0, 120), skel: skel ? j.skel.length : 0});
+  // 옮길 기록·메모는 문항과 한 묶음으로 써서 같이 바뀌게 한다(묶음 하나는 500개까지, 넘치는 것은 따로)
+  const mg = oldQs ? spaceMigrate(oldQs, flatten(j), st.recs, st.notes) : {recs: [], notes: [], spaced: 0};
+  const mv = [...mg.recs.map(([k, o]) => ['rec', k, o]), ...mg.notes.map(([k, o]) => ['note', k, o])], later = {rec: [], note: []};
+  let room = 500 - (j.chapters.length + 1 + (skel ? 1 : 0));
+  for (const [col, k, o] of mv) {
+    if (room-- > 0) { (col === 'rec' ? st.recs : st.notes)[k] = o; batch.set(doc(...P(col, b64u(k))), toDb(col, o)); }
+    else later[col].push([k, o]);
+  }
   const p = batch.commit().then(() => true, e => { fail('bank')(e); return false; }); // 오프라인이면 연결된 뒤에 끝난다
-  return {ver, chapters: j.chapters.length, questions: n, skel: skel ? j.skel.length : 0, done: p};
+  for (const col of ['rec', 'note']) if (later[col].length) putDocs(col, later[col]);
+  return {ver, chapters: j.chapters.length, questions: n, skel: skel ? j.skel.length : 0, spaced: mg.spaced, moved: mv.length, done: p};
 }
 
 /* ---------- 백업과 복원(3-5장) ---------- */

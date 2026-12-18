@@ -1286,6 +1286,51 @@ await step('26. 빈칸 문항 문장으로 풀기: 설정(자동·항상 빈칸�
   return `빈칸 ${bad.n}문항 모두 문장 꼴, ${qS.no} 힌트·바꾸기·기억함 ${N}/${N}·기록 문장, AI ${ai.cnt}, 자동 ${mY}/${mP}/항상 빈칸 ${mY2}, 폭 360 넘침 없음`;
 });
 
+await step('27. 문항 파일 다시 불러오기: 띄어쓰기만 바뀐 문항은 기록·놓친 항목·항목 메모 그대로(개정됨 없음), 글자가 바뀐 문항은 개정됨', async () => {
+  await pA.setViewport({width: 412, height: 900}); await go(pA, '#today');
+  const cut = t => t.replace(/^(.{1,38}?\S) (?=\S)/, '$1'), fit = t => cut(t) !== t && cut(t).slice(0, 40) !== t.slice(0, 40);
+  const one = q => q.kind !== '공통' && q.qtype === '단답형' && q.subs.length === 1 && (q.subs[0].answer || []).length >= 2;
+  const qa = take(q => one(q) && fit(q.subs[0].answer[1].t)), qr = take(one);
+  const oldT = qa.subs[0].answer[1].t, newT = cut(oldT), k0 = oldT.slice(0, 40), k1 = newT.slice(0, 40);
+  // 둘 다 첫 항목만 체크하고 풀어 둘째 항목을 놓친 항목으로 남기고, qa 둘째 항목에 항목 메모
+  await solve(pA, qa.key, '1일', 1); await solve(pA, qr.key, '1일', 1);
+  const r0 = await rec(pA, qa.key); assert(r0.miss?.[k0] === 1 && r0.fp, '놓친 항목 처음 ' + JSON.stringify(r0.miss));
+  await J(pA, ([k, no, key]) => window.__jd.store.putDoc('note', k, {key: k, no, kw: [], memo: '', items: {[key]: '항목 메모 e27'}, side: 'a', pics: [], at: window.CLAUDE_STUB_NOW()}), [qa.key, qa.no, k0]);
+  await waitFor(pA, () => window.__jd.store.pending() === 0, null, 20000);
+  // 새 문항 파일: qa는 둘째 항목 띄어쓰기 하나만, qr은 첫 항목 글자 하나 더함
+  const b2 = JSON.parse(fs.readFileSync(BASIC, 'utf8')), fq = no => b2.chapters.flatMap(c => c.questions).find(q => q.no === no);
+  fq(qa.no).subs[0].answer[1].t = newT; fq(qr.no).subs[0].answer[0].t += '가';
+  const F = OUT + '/basic_e27.json'; fs.writeFileSync(F, JSON.stringify(b2));
+  const v0 = await J(pA, () => window.__jd.st.bankVer);
+  await go(pA, '#settings'); await waitFor(pA, () => document.querySelector('[data-act=bankPick]'));
+  const [fc] = await Promise.all([pA.waitForFileChooser(), pA.click('[data-act=bankPick]')]);
+  await fc.accept([F]);
+  const tmsg = await (await waitFor(pA, () => { const t = document.getElementById('toast'); return t && !t.hidden && /불러왔어요/.test(t.textContent) && t.textContent; }, null, 20000)).jsonValue();
+  assert(/띄어쓰기만 바뀐 1문항은 기록과 메모를 그대로 이어요/.test(tmsg), '안내 ' + tmsg);
+  await pA.screenshot({path: OUT + '/e27-import-412.png'});
+  await waitFor(pA, ([v, k, t]) => window.__jd.st.bankVer !== v && window.__jd.st.bankState === 'ready' && window.__jd.st.qmap[k]?.subs[0].answer[1].t === t, [v0, qa.key, newT], 40000);
+  const r1 = await rec(pA, qa.key), n1 = await J(pA, k => window.__jd.st.notes[k], qa.key);
+  const fpA = await J(pA, k => window.__jd.st.recs[k].fp === window.__jd.C.fpOf(window.__jd.st.qmap[k]), qa.key);
+  assert(fpA && r1.miss?.[k1] === 1 && !(k0 in r1.miss) && r1.reps === r0.reps && r1.at === r0.at + 1, '기록 ' + JSON.stringify({fpA, miss: r1.miss, at: [r0.at, r1.at]}));
+  assert(n1.items?.[k1] === '항목 메모 e27' && !(k0 in n1.items), '항목 메모 ' + JSON.stringify(n1.items));
+  const fpR = await J(pA, k => window.__jd.st.recs[k].fp === window.__jd.C.fpOf(window.__jd.st.qmap[k]), qr.key);
+  assert(!fpR, '글자가 바뀐 문항까지 옮김');
+  await waitFor(pA, () => window.__jd.store.pending() === 0, null, 20000);
+  const sv = Object.fromEntries((await listDocs(UID, 'rec')).map(docObj).map(o => [o.key, o]));
+  assert(sv[qa.key]?.fp === r1.fp && sv[qa.key]?.miss?.[k1] === 1, '서버 기록 ' + JSON.stringify(sv[qa.key]?.miss));
+  // 카드: qa는 개정됨 없음, qr은 개정됨. qa 정답을 연 뒤 메모 창에 새 글과 항목 메모
+  await open(pA, qa.key); const chipA = await J(pA, () => !!document.querySelector('.chip.rev'));
+  await open(pA, qr.key); const chipR = await J(pA, () => !!document.querySelector('.chip.rev'));
+  assert(!chipA && chipR, '개정됨 ' + JSON.stringify({chipA, chipR}));
+  await open(pA, qa.key); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
+  await pA.keyboard.press('m'); await pA.waitForSelector('.imv');
+  const im = await J(pA, () => [...document.querySelectorAll('.imv .itx')].map(e => e.textContent).join('|') + ' => ' + [...document.querySelectorAll('.imv .imm')].map(e => e.textContent).join('|'));
+  assert(im.includes(newT) && im.includes('항목 메모 e27'), '메모 창 ' + im);
+  await pA.screenshot({path: OUT + '/e27-memo-412.png'});
+  await pA.keyboard.press('Escape'); await go(pA, '#today');
+  return `${qa.no} 띄어쓰기 → 기록 fp·놓친 항목·항목 메모 옮김(개정됨 없음, 서버도), ${qr.no} 글자 → 개정됨, 안내 '${tmsg.slice(0, 60)}'`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();
