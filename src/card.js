@@ -464,8 +464,7 @@ export function retry(all) {
   c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = []; c.peek = {};
   c.writing = S.solve === 'type' || c.writing;
   renderCard(); window.scrollTo(0, 0);
-  if (c.writing) $('#ta')?.focus();
-  toast(all ? '물음 1부터 다시 풀어요. 기록은 다시 푼 결과로 남아요.' : '정답을 가렸어요. 다시 풀어 보세요. 기록은 다시 푼 결과로 남아요.');
+  if (c.writing) $('#ta')?.focus(); // 안내 띄우지 않음(사용자 2026-12-18: 누를 때마다 카드를 가림, 다시 푼 것은 막대 머리 '다시 N번'에 보임)
 }
 ACT.retry = () => retry(false);
 ACT.retryAll = () => retry(true);
