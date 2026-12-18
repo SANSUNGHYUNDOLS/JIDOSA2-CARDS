@@ -459,3 +459,5 @@ body.mapon{overflow:hidden;overscroll-behavior:none}
 .hint .shw{margin:6px 0}.hint .shw b{display:block;font-size:.8125rem;color:var(--t)}
 .hint .shd{margin:4px 0 0;padding-left:1.7em}.hint .shd li{margin:2px 0}
 .hint .shx{display:block;margin-top:2px}
+/* 빈칸 문항 문장 메모: 정답을 연 뒤 지문 문장 아래(2026-12-18) */
+.psg .lm{display:block;font-style:normal;font-size:.8125rem;line-height:1.5;color:var(--com);font-weight:600;margin:2px 0 4px}

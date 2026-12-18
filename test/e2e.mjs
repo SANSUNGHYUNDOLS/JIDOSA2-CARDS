@@ -1331,6 +1331,49 @@ await step('27. 문항 파일 다시 불러오기: 띄어쓰기만 바뀐 문항
   return `${qa.no} 띄어쓰기 → 기록 fp·놓친 항목·항목 메모 옮김(개정됨 없음, 서버도), ${qr.no} 글자 → 개정됨, 안내 '${tmsg.slice(0, 60)}'`;
 });
 
+await step('28. 빈칸 문항 문장 메모: 메모 창은 문장마다 칸, 정답 연 뒤 지문 문장 아래·문장으로 풀기 줄 아래, 옛 빈칸 메모는 그 문장으로', async () => {
+  await pA.setViewport({width: 412, height: 900});
+  await go(pA, '#settings'); await press(pA, '[data-act=blankMode][data-v=blank]'); await waitFor(pA, () => window.__jd.S.set.blankMode === 'blank');
+  const q = take(x => x.qtype === '단답형(빈칸)' && x.passage.length >= 3);
+  const L = await J(pA, k => window.__jd.C.lineItems(window.__jd.st.qmap[k]).map(x => ({k: x.t.slice(0, 40), old: x.old})), q.key);
+  const li = L.findIndex((x, i) => i >= 1 && x.old.length); assert(li >= 1, '빈칸 있는 둘째 줄 뒤 줄 없음');
+  const [Lt, oldK] = L[li].old[0];
+  // 예전 판처럼 빈칸 항목('ㄱ: 답')에 단 항목 메모
+  await J(pA, ([k, no, ok]) => window.__jd.store.putDoc('note', k, {key: k, no, kw: [], memo: '', items: {[ok]: '옛 빈칸 메모'}, side: 'a', pics: [], at: window.CLAUDE_STUB_NOW()}), [q.key, q.no, oldK]);
+  await waitFor(pA, k => !!window.__jd.st.notes[k], q.key);
+  await open(pA, q.key);
+  assert(!(await pA.$('.psg .lm')), '정답 전에 문장 메모가 보임');
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans .it');
+  const lms = () => J(pA, () => [...document.querySelectorAll('.psg p')].map(p => p.querySelector('.lm')?.textContent || ''));
+  const v1 = await lms(), im1 = await J(pA, () => document.querySelectorAll('.ans .tx em.im').length);
+  assert(v1[li] === `메모: (${Lt}) 옛 빈칸 메모` && v1.filter(Boolean).length === 1 && im1 === 0, '빈칸 풀기 옛 메모 ' + JSON.stringify({v1, im1}));
+  // 메모 창: 옛 메모가 있으니 보기 화면 → 수정: 문장마다 칸(옛 메모는 그 문장 칸에) → 첫 문장에 새 메모 저장
+  await pA.keyboard.press('m'); await pA.waitForSelector('.imv');
+  const vh = await J(pA, () => document.querySelector('.imv h3')?.textContent);
+  await tap(pA, '[data-act=memoEdit]'); await pA.waitForSelector('[data-im]');
+  const ed = await J(pA, () => ({n: document.querySelectorAll('[data-im]').length, lab: document.querySelector('.ims label')?.textContent, vals: [...document.querySelectorAll('[data-im]')].map(e => e.value)}));
+  assert(vh === '문장 메모' && ed.n === L.length && ed.lab === '문장 메모' && ed.vals[li] === `(${Lt}) 옛 빈칸 메모` && ed.vals.filter(Boolean).length === 1, '수정 칸 ' + JSON.stringify({vh, ed}));
+  await pA.screenshot({path: OUT + '/e28-memo-edit-412.png'});
+  await pA.type('[data-im="0"]', '첫 문장 메모');
+  await tap(pA, '[data-act=memoSave]'); await pA.waitForSelector('.imv');
+  await waitFor(pA, ([k, a, b]) => { const it = window.__jd.st.notes[k]?.items || {}; return it[a] === '첫 문장 메모' && !!it[b]; }, [q.key, L[0].k, L[li].k]);
+  const items = await J(pA, k => window.__jd.st.notes[k].items, q.key);
+  assert(!(oldK in items) && items[L[li].k] === `(${Lt}) 옛 빈칸 메모` && Object.keys(items).length === 2, '저장 뒤 열쇠 ' + JSON.stringify(items));
+  await pA.keyboard.press('Escape');
+  const v2 = await lms();
+  assert(v2[0] === '메모: 첫 문장 메모' && v2[li] === `메모: (${Lt}) 옛 빈칸 메모` && v2.filter(Boolean).length === 2, '빈칸 풀기 지문 ' + JSON.stringify(v2));
+  const ov = await overflow(pA); assert(!ov.length, '넘침 ' + ov.join());
+  await pA.screenshot({path: OUT + '/e28-blank-412.png', fullPage: true});
+  // 문장으로 풀기로 바꾸면 정답 줄 아래 같은 메모
+  await tap(pA, '[data-act=bmode][data-v="문장"]'); await waitFor(pA, () => window.__jd.S.card.mode === '문장' && document.querySelector('.ans .it'));
+  const v3 = await J(pA, () => [...document.querySelectorAll('.ans .it')].map(b => b.querySelector('em.im')?.textContent || ''));
+  assert(v3.length === L.length && v3[0] === '메모: 첫 문장 메모' && v3[li] === `메모: (${Lt}) 옛 빈칸 메모` && v3.filter(Boolean).length === 2, '문장 풀기 줄 ' + JSON.stringify(v3));
+  await pA.screenshot({path: OUT + '/e28-sen-412.png', fullPage: true});
+  await go(pA, '#settings'); await press(pA, '[data-act=blankMode][data-v=auto]'); await waitFor(pA, () => window.__jd.S.set.blankMode === 'auto');
+  await go(pA, '#today');
+  return `${q.no} 문장 ${L.length}줄: 옛 빈칸 메모 ${Lt} → ${li + 1}째 문장, 새 메모 1째 문장, 빈칸·문장 풀기 모두 그 줄 아래`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();

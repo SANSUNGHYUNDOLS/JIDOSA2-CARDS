@@ -116,7 +116,7 @@ export function subModel(q, si, mode) {
   const s = q.subs[si], groups = [];
   let rel, req;
   if (isSen(q, mode)) { // 빈칸 문항을 문장으로: 지문 줄마다 한 항목(빈칸을 채운 글, 빈칸 자리는 parts로 굵게)
-    const L = senLines(q).map((x, k) => ({id: si + '-l-' + k, t: x.t, parts: x.parts, b: x.b, r: ''}));
+    const L = lineItems(q, si);
     groups.push({tag: 'ans', title: '정답', items: L});
     return {label: s.label, q: '', groups, rel: L, req: L.length, n: 0, sen: true};
   }
@@ -313,6 +313,27 @@ export function senLines(q) {
   });
 }
 /** 문장 풀기 문제 글: '…에 관한 내용이다. ( )에 들어갈 알맞은 말을 쓰시오.' → '…에 관한 내용을 N가지 쓰시오.'(순서는 'N단계로'). */
+/**
+ * 빈칸 문항의 문장(줄) 항목: 문장으로 풀기의 정답 줄이자 문장 메모 자리(빈칸으로 풀 때도, 사용자 2026-12-18 '제작해').
+ * {id si-l-k, t 빈칸을 채운 줄, parts, b, old}. old = 이 줄에 처음 나오는 빈칸 글자와 그 빈칸 항목('ㄱ: 답')의
+ * 옛 항목 메모 열쇠 [[글자, 열쇠]]. 예전에는 항목 메모가 빈칸마다였어서, 그 메모를 이 줄에 붙여 보인다.
+ */
+export function lineItems(q, si = 0) {
+  if (!isBlank(q)) return [];
+  const ok = {}, seen = new Set();
+  for (const a of q.subs?.[0]?.answer || []) { const m = /^([ㄱ-ㅎ])\s*:/.exec(a.t); if (m && !ok[m[1]]) ok[m[1]] = imKey(a); }
+  return senLines(q).map((x, k) => {
+    const old = [];
+    for (const m of String(q.passage[k]).matchAll(/\(\s*([ㄱ-ㅎ])\s*\)/g)) if (ok[m[1]] && !seen.has(m[1])) { seen.add(m[1]); old.push([m[1], ok[m[1]]]); }
+    return {id: si + '-l-' + k, t: x.t, parts: x.parts, b: x.b, r: '', old};
+  });
+}
+/** 항목 메모 글. 문장 항목(old가 있음)은 문장 메모에 그 줄의 옛 빈칸 메모를 '(ㄱ) …'로 이어 붙인다(고쳐 저장하면 문장 메모 하나가 됨). */
+export function itemMemo(items, it) {
+  const v = items?.[imKey(it)] || '';
+  if (!it?.old?.length) return v;
+  return [v, ...it.old.filter(([, k]) => items?.[k]).map(([L, k]) => '(' + L + ') ' + items[k])].filter(Boolean).join(' / ');
+}
 export function senStem(q) {
   const n = (q.passage || []).length, s = String(q.stem || '');
   const m = /(\S+)이다\.\s*\(\s*\)\s*에\s*들어갈[^.]*?쓰시오\.\s*/.exec(s);

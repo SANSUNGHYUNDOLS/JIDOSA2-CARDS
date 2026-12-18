@@ -78,10 +78,12 @@ function metaChips(q, rec) {
 function passageHtml(c, q) {
   const ans = {};
   for (const a of q.subs[0].answer || []) { const m = /^([ㄱ-ㅎ])\s*:\s*(.*)$/.exec(a.t); if (m) ans[m[1]] = m[2]; }
-  return '<div class="psg">' + q.passage.map(line => '<p>' + esc(line).replace(/\(\s*([ㄱ-ㅎ])\s*\)/g, (s, L) => {
+  // 문장 메모(2026-12-18): 정답을 연 뒤 그 문장 바로 아래
+  const items = st.notes[c.key]?.items, LI = c.revealed && items ? C.lineItems(q) : [];
+  return '<div class="psg">' + q.passage.map((line, k) => { const lm = LI[k] ? C.itemMemo(items, LI[k]) : ''; return '<p>' + esc(line).replace(/\(\s*([ㄱ-ㅎ])\s*\)/g, (s, L) => {
     const open = c.revealed || c.peek[L];
     return `<button class="bl${open ? ' open' : ''}" data-act="peek" data-bl="${L}">${open ? '<i>' + L + '</i>' + esc(ans[L] || '?') : '( ' + L + ' )'}</button>`;
-  }) + '</p>').join('') + '</div>';
+  }) + (lm ? '<em class="lm">메모: ' + esc(lm) + '</em>' : '') + '</p>'; }).join('') + '</div>';
 }
 function stepHtml(c, q, m) {
   const done = c.subDone.map((d, i) => d.ck ? `<span class="sd ${d.got >= d.req ? 'o' : d.got * 2 >= d.req ? 't' : 'x'}">${esc(q.subs[i].label || '물음' + (i + 1))} ${d.got}/${d.req}</span>` : `<span class="sd">${esc(q.subs[i].label || '물음' + (i + 1))}</span>`).join('');
@@ -91,7 +93,7 @@ function stepHtml(c, q, m) {
 const firstOf = m => m.rel.slice(0, m.req).map(it => { const b = /^([ㄱ-ㅎ]):\s*(.*)$/.exec(it.t); return b ? b[1] + ' ' + b[2].slice(0, 1) + '…' : it.t.slice(0, 2) + '…'; }).join(' · ');
 /** 원래 힌트(문항 파일): 지금 물음(공통 문항은 지금 형) 몫만. */
 const origHint = (c, q, m) => ({m: C.mnemOf(q, c.si, c.mode), k: C.kwordOf(q, c.si, c.mode), f: firstOf(m)});
-/** 힌트 고치기·항목 메모가 쓰는 형: 문장 풀기여도 빈칸 문항 그대로(두문자·핵심어·첫 글자와 항목 메모는 빈칸 항목에 붙는다). */
+/** 힌트 고치기가 쓰는 형: 문장 풀기여도 빈칸 문항 그대로(두문자·핵심어·첫 글자는 빈칸 항목에 붙는다). 빈칸 문항의 항목 메모는 문장마다(memoItemsOf). */
 const hmode = (c, q) => C.isSen(q, c.mode) ? null : c.mode;
 /** 문장 풀기 힌트: 1 내 키워드·두문자, 2 줄마다 첫머리, 3 빈칸이던 말. */
 function senHintHtml(c, q) {
@@ -144,7 +146,7 @@ function pastHtml(c) {
 function itemHtml(c, it, inert, note) {
   const a = c.ai[it.id];
   const aiTxt = a ? (a.s === 'hit' ? 'AI: 썼음' : a.s === 'part' ? 'AI: 일부' : 'AI: 빠짐') + (a.why ? ' · ' + a.why : '') : '';
-  const im = note?.items?.[C.imKey(it)];
+  const im = !it.old && C.isBlank(qOf(c.key)) ? '' : C.itemMemo(note?.items, it); // 빈칸 문항은 빈칸 항목('ㄱ: 답') 말고 문장(줄)에 메모
   const tx = it.parts ? it.parts.map(([t, f]) => f ? '<b class="fl">' + hl(t, note?.kw) + '</b>' : hl(t, note?.kw)).join('') : hl(it.t, note?.kw);
   const body = `<span class="ck" aria-hidden="true"></span><span class="tx">${tx}${it.numd ? ' <b class="numd">수치 다름</b>' : ''}${it.r ? ' <small>' + esc(it.r) + '</small>' : ''}${it.o ? '<em class="oth"><b>' + esc(it.ol) + '</b>' + esc(it.o) + '</em>' : ''}${it.n ? '<em>' + esc(it.n) + '</em>' : ''}${a ? `<em class="ai ${a.s}">${esc(aiTxt)}</em>` : ''}${im ? '<em class="im">메모: ' + esc(im) + '</em>' : ''}</span>`;
   const on = c.checks[it.id] ? ' on' : '';
@@ -183,7 +185,7 @@ function moreHtml(c, q) {
   return '<section class="more">' + sec.map(([t, b, open]) => `<details${open ? ' open' : ''}><summary>${esc(t)}</summary><div class="db">${b}</div></details>`).join('') + '</section>';
 }
 /** 지금 물음에 내 메모(키워드·글·그림)나 이 물음 항목의 항목 메모가 있나. 물음 1은 예전 메모 칸 그대로. */
-const hasSubNote = (c, q) => { const n = st.notes[c.key]; return !!n && (C.subHasNote(C.noteSub(n, c.si)) || memoItemsOf(c, q).some(it => n.items?.[C.imKey(it)])); };
+const hasSubNote = (c, q) => { const n = st.notes[c.key]; return !!n && (C.subHasNote(C.noteSub(n, c.si)) || memoItemsOf(c, q).some(it => C.itemMemo(n.items, it))); };
 const memoTitle = (q, si) => (q.subs || []).length > 1 ? '물음 ' + (si + 1) + ' 메모' : '내 메모';
 /** 메모 글: 줄바꿈 그대로, '- '로 시작한 줄은 글머리표. */
 const memoTextHtml = t => C.memoBlocks(t).map(b => b.ul ? '<ul>' + b.ul.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p>' + esc(b.p) + '</p>').join('');
@@ -581,14 +583,16 @@ ACT.schSave = () => {
 };
 
 /* ---------- 내 메모: 메모가 있으면 보기 화면, '수정'으로 입력 화면(그림 넣기·빼기). 2026-12-14 사용자 요청 ---------- */
-const memoItemsOf = (c, q) => C.subModel(q, c.si, hmode(c, q)).groups.flatMap(g => g.items);
+/** 항목 메모 자리: 빈칸 문항은 지문 문장(줄)마다(빈칸으로·문장으로 풀기 같음, 2026-12-18), 다른 문항은 정답 항목마다. */
+const memoItemsOf = (c, q) => C.isBlank(q) ? C.lineItems(q, c.si) : C.subModel(q, c.si, hmode(c, q)).groups.flatMap(g => g.items);
+const imName = q => C.isBlank(q) ? '문장 메모' : '항목 메모';
 function memoViewHtml(c, q, n, msg) {
-  const s = C.noteSub(n, c.si), its = memoItemsOf(c, q).filter(it => n.items?.[C.imKey(it)]);
+  const s = C.noteSub(n, c.si), its = memoItemsOf(c, q).filter(it => C.itemMemo(n.items, it));
   const oth = (q.subs || []).length > 1 ? C.noteSubsWith(n, q.subs.length).filter(i => i !== c.si) : [];
   const kw = s.kw.length ? '<div class="kws">' + s.kw.map(k => '<span>' + esc(k) + '</span>').join('') + '</div>' : '';
   const tx = s.memo.trim() ? '<div class="mtx">' + memoTextHtml(s.memo) + '</div>' : '';
-  const im = its.length ? (c.revealed ? '<div class="imv"><h3>항목 메모</h3>' + its.map(it => `<p class="itx">${esc(it.t)}</p><p class="imm">${esc(n.items[C.imKey(it)])}</p>`).join('') + '</div>'
-    : `<p class="hint2">항목 메모 ${its.length}개는 정답을 연 뒤에 보여요.</p>`) : '';
+  const im = its.length ? (c.revealed ? `<div class="imv"><h3>${imName(q)}</h3>` + its.map(it => `<p class="itx">${esc(it.t)}</p><p class="imm">${esc(C.itemMemo(n.items, it))}</p>`).join('') + '</div>'
+    : `<p class="hint2">${imName(q)} ${its.length}개는 정답을 연 뒤에 보여요.</p>`) : '';
   const body = kw + tx + picsHtml(s.pics, 'big') + im;
   return `<div class="shb"><h2>${memoTitle(q, c.si)}</h2><p class="hint2">${esc(q.no)} · ${s.side === 'q' ? '문제와 함께 보여요' : '정답을 연 뒤에 보여요'}</p>${msg ? `<p class="saved" role="status">${esc(msg)}</p>` : ''}
     <div class="memov">${body || '<p class="hint2">이 물음에 보일 메모가 없어요. 수정을 눌러 적어 보세요.</p>'}</div>${oth.length ? `<p class="hint2 othm">물음 ${oth.map(i => i + 1).join('·')}에도 메모가 있어요.</p>` : ''}</div>
@@ -603,7 +607,7 @@ function memoEditHtml(c, q, n, items) {
     <div class="row"><button type="button" class="sec" data-act="picAdd">그림 넣기</button><input type="file" id="picf" data-chg="picf" accept="image/*" multiple hidden></div>
     <p class="hint2" id="picmsg" role="status">사진이나 캡처를 고르세요. 키보드가 있으면 Ctrl+V로 붙여 넣어도 돼요. 메모 하나에 ${PICS_PER_NOTE}장까지예요.</p>
     <label>보이는 때</label><div class="seg" role="group"><button data-act="memoSide" data-v="q" class="${S.memoSide === 'q' ? 'on' : ''}">문제와 함께</button><button data-act="memoSide" data-v="a" class="${S.memoSide === 'a' ? 'on' : ''}">정답을 연 뒤</button></div>
-    ${items.length ? '<div class="ims"><label>항목 메모</label>' + items.map((it, i) => `<p class="itx">${esc(it.t)}</p><input type="text" data-im="${i}" value="${esc(n.items?.[C.imKey(it)] || '')}" maxlength="300">`).join('') + '</div>' : '<p class="hint2">항목 메모는 정답을 연 뒤에 달 수 있어요.</p>'}</div>
+    ${items.length ? `<div class="ims"><label>${imName(q)}</label>${C.isBlank(q) ? '<p class="hint2">문장마다 이해하거나 외울 때 도움이 되는 말을 적어요. 정답을 열면 그 문장 아래에 보여요.</p>' : ''}` + items.map((it, i) => `<p class="itx">${esc(it.t)}</p><input type="text" data-im="${i}" value="${esc(C.itemMemo(n.items, it))}" maxlength="300">`).join('') + '</div>' : `<p class="hint2">${imName(q)}는 정답을 연 뒤에 달 수 있어요.</p>`}</div>
     <div class="row shf"><button class="sec" data-act="memoCancel" style="flex:1">취소</button><button class="pri" data-act="memoSave" style="flex:1">저장</button></div>`;
 }
 /** 아직 올리지 않은 그림을 버린다(주소 풀기). */
@@ -622,6 +626,7 @@ function memoOpen(mode, msg) {
     const items = c.revealed ? memoItemsOf(c, q) : [];
     openSheet('memo', memoEditHtml(c, q, n, items), MEMO_SH);
     S.memoItems = items.map(it => C.imKey(it));
+    S.memoOld = items.flatMap(it => (it.old || []).map(([, k]) => k)); // 옛 빈칸 메모 열쇠: 저장하면 문장 메모로 옮겼으니 지운다
     S.memoOrig = memoVal();
   }
   fillPics(document.getElementById('sheet'), S.memoNew);
@@ -640,7 +645,7 @@ function memoSave(force) {
   if (!force && JSON.stringify(v) === JSON.stringify(S.memoOrig)) return false;
   const n0 = st.notes[c.key] || {}, s0 = C.noteSub(n0, c.si);
   const items = Object.assign({}, n0.items || {});
-  for (const k of S.memoItems || []) delete items[k];
+  for (const k of [...(S.memoItems || []), ...(S.memoOld || [])]) delete items[k];
   Object.assign(items, v.items);
   const pics = (S.memoPics || []).map(p => ({id: p.id, w: p.w, h: p.h}));
   for (const p of pics) { const x = S.memoNew?.get(p.id); if (x) putPic(p.id, {key: c.key, mime: x.mime, w: p.w, h: p.h, u8: x.u8}); } // 그림을 먼저 올린다

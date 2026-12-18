@@ -527,3 +527,27 @@ test('띄어쓰기만 바뀐 문항(2026-12-18): 다시 불러올 때 fp·놓친
   const again = C.spaceMigrate(QS, C.flatten(cp(bank)), recs, notes);
   assert.equal(again.recs.length + again.notes.length + again.spaced, 0);
 });
+
+test('빈칸 문항 문장 메모(2026-12-18): 줄마다 항목, 옛 빈칸 메모는 그 글자가 처음 나오는 줄에 이어 붙임', () => {
+  const B = QS.filter(C.isBlank);
+  assert.equal(B.length, 60);
+  for (const q of B) {
+    const L = C.lineItems(q), S = C.subModel(q, 0, C.SEN).rel;
+    assert.equal(L.length, q.passage.length, q.no);
+    assert.deepEqual(L.map(x => [x.id, x.t]), S.map(x => [x.id, x.t]), q.no); // 문장으로 풀기 정답 줄과 같은 자리·글(놓친 줄 열쇠도 같음)
+    const letters = L.flatMap(x => x.old.map(o => o[0]));
+    assert.equal(new Set(letters).size, letters.length, q.no + ' 글자는 한 줄에만');
+    assert.equal(letters.length, (q.subs[0].answer || []).length, q.no + ' 빈칸 항목마다 한 줄');
+  }
+  const q = B.find(x => x.passage.length >= 2 && C.lineItems(x)[1].old.length >= 1), L = C.lineItems(q);
+  const bk = it => C.imKey(it), aIt = C.subModel(q, 0, null).rel.find(it => it.t.startsWith(L[1].old[0][0] + ':'));
+  assert.equal(bk(aIt), L[1].old[0][1]);
+  const items = {[bk(aIt)]: '옛 빈칸 메모'};
+  assert.equal(C.itemMemo(items, L[1]), '(' + L[1].old[0][0] + ') 옛 빈칸 메모');
+  assert.equal(C.itemMemo(items, L[0]), L[0].old.some(o => o[1] === bk(aIt)) ? '(' + L[0].old[0][0] + ') 옛 빈칸 메모' : '');
+  items[bk(L[1])] = '문장 메모';
+  assert.equal(C.itemMemo(items, L[1]), '문장 메모 / (' + L[1].old[0][0] + ') 옛 빈칸 메모');
+  // 빈칸 문항이 아니면 열쇠 그대로
+  const qn = QS.find(x => !C.isBlank(x) && !C.isCommon(x)), it = C.subModel(qn, 0, null).rel[0];
+  assert.equal(C.itemMemo({[C.imKey(it)]: 'x'}, it), 'x'); assert.equal(C.itemMemo({}, it), ''); assert.deepEqual(C.lineItems(qn), []);
+});
