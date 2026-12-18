@@ -164,8 +164,8 @@ function ansHtml(c, q, m, note) {
     if (g.dim || g.fold) h += `<details class="grp ${g.tag}${g.dim ? ' dim' : ''}"><summary>${esc(g.dim ? g.note : g.title)} ${g.items.length}개</summary>${list}</details>`;
     else h += `<div class="grp ${g.tag}">${C.isCommon(q) ? '<p class="gt">' + esc(g.title) + ' ' + g.items.length + '</p>' : ''}${list}</div>`;
   }
-  h += '<p class="askg"><button class="lnk" data-act="askGem">제미나이에게 묻기</button><span class="sep" aria-hidden="true">·</span><button class="lnk" data-act="askDraw">그림으로 설명 요청</button>'
-    + '<small>문제·모범답안(묻기는 내 답도)을 복사하고 제미나이를 열어요. 그려 준 그림은 저장해서 메모의 \'그림 넣기\'로 붙일 수 있어요.</small></p>';
+  h += '<p class="askg"><button class="lnk" data-act="askGem">제미나이에게 묻기</button><span class="sep" aria-hidden="true">·</span><button class="lnk" data-act="askBoth">그림까지 한 번에</button>'
+    + '<small>문제·모범답안(쓴 답이 있으면 내 답도)을 복사하고 제미나이를 열어요. 묻기만 했어도 같은 대화에 \'그림\'이라고 보내면 그려 줘요. 그림은 저장해서 메모의 \'그림 넣기\'로 붙일 수 있어요.</small></p>';
   return h + '</section>';
 }
 /** 외우는 법 팁: 이 물음 몫, 물음이 여럿이면 아래에 접은 '문항 전체 팁 보기'. */
@@ -503,30 +503,27 @@ async function aiGrade() {
 ACT.aig = () => aiGrade();
 
 /* ---------- 제미나이에게 묻기: 구독 중인 제미나이 앱에서 자세히 묻는다(앱 기록에는 남지 않음) ---------- */
-export function askText(q, c) {
+/** 그림 규칙(2026-12-17 '그림으로 설명 요청'에서 옮김). 사용자 2026-12-18 18:15 KST: 설명과 그림을 한 번에 받는 '그림까지 한 번에'를 두고
+ *  '그림으로 설명 요청'은 뺌(제작 지시 18:17). 묻기 글 끝에도 붙여, 같은 대화에 '그림'만 보내면 이 규칙으로 그리게 한다. */
+const DRAW_RULES = '\n- 현장 모습, 구조, 위치 관계, 작업 순서가 보이게 그려 줘(구조도·단면도·흐름도 중 알맞은 것으로).'
+  + '\n- 그림 속 글자는 한국어로, 모범답안의 용어와 수치를 그대로 쓰고 짧은 이름표로만 넣어 줘. 긴 문장은 넣지 마.'
+  + '\n- 모범답안에 없는 수치나 내용은 지어내지 마.'
+  + '\n- 그림 아래에 그림의 각 부분이 모범답안의 어느 항목인지 짧게 설명해 줘.';
+/** draw면 설명 뒤에 그림까지 한 번에 부탁하고, 아니면 글 설명만 부탁하며 끝에 '그림'이라고 보내면 그릴 규칙을 둔다. */
+export function askText(q, c, draw = false) {
   const m = C.subModel(q, c.si, c.mode), my = String(c.texts?.[c.si] || '').trim();
   const sub = q.subs.length > 1 || m.q ? '\n' + (m.label ? m.label + ' ' : '') + m.q : '';
   return (my ? '산업안전지도사 2차(건설안전) 공부 중이야. 아래 문제의 모범답안과 내 답을 견줘서 빠지거나 틀린 내용을 짚어 주고, 헷갈리기 쉬운 점과 외우기 쉬운 방법도 알려 줘.'
     : '산업안전지도사 2차(건설안전) 공부 중이야. 아래 문제와 모범답안의 핵심을 쉽게 풀어 주고, 헷갈리기 쉬운 점과 외우기 쉬운 방법을 알려 줘.')
     + (m.n ? '\n이 문제는 ' + m.req + '가지만 쓰면 돼.' : '')
+    + (draw ? '\n설명 뒤에는 모범답안 내용을 한눈에 이해할 수 있게 그림(도해)도 그려 줘.' + DRAW_RULES : '')
     + '\n\n[문제]\n' + C.stemOf(q, c.mode) + sub + psgText(q, c)
     + '\n\n[모범답안]\n' + m.rel.map(it => '- ' + it.t).join('\n')
-    + (my ? '\n\n[내 답]\n' + my : '');
+    + (my ? '\n\n[내 답]\n' + my : '')
+    + (draw ? '' : '\n\n[그림은 나중에]\n이번에는 그림 없이 글로만 설명해 줘. 내가 이 대화에서 \'그림\'이라고 보내면 그때 위 모범답안 내용을 한눈에 이해할 수 있게 그림(도해)으로 그려 줘.' + DRAW_RULES);
 }
 /** 빈칸 문항이면 정답으로 채운 지문(모범답안 'ㄱ: …'만으로는 문장을 알 수 없음). */
 const psgText = (q, c) => { if (C.isSen(q, c.mode)) return ''; const p = C.fillPassage(q); return p.length ? '\n\n[지문(빈칸을 채운 것)]\n' + p.join('\n') : ''; };
-/** 그림으로 설명 요청(사용자 2026-12-17 21:47 KST, 제작 지시 21:51): 지금 물음의 모범답안을 그림으로 풀어 달라는 글. */
-export function drawText(q, c) {
-  const m = C.subModel(q, c.si, c.mode);
-  const sub = q.subs.length > 1 || m.q ? '\n' + (m.label ? m.label + ' ' : '') + m.q : '';
-  return '산업안전지도사 2차(건설안전) 공부 중이야. 아래 문제의 모범답안 내용을 한눈에 이해할 수 있게 그림(도해)으로 그려 줘.'
-    + '\n- 현장 모습, 구조, 위치 관계, 작업 순서가 보이게 그려 줘(구조도·단면도·흐름도 중 알맞은 것으로).'
-    + '\n- 그림 속 글자는 한국어로, 모범답안의 용어와 수치를 그대로 쓰고 짧은 이름표로만 넣어 줘. 긴 문장은 넣지 마.'
-    + '\n- 모범답안에 없는 수치나 내용은 지어내지 마.'
-    + '\n- 그림 아래에 그림의 각 부분이 모범답안의 어느 항목인지 짧게 설명해 줘.'
-    + '\n\n[문제]\n' + C.stemOf(q, c.mode) + sub + psgText(q, c)
-    + '\n\n[모범답안]\n' + m.rel.map(it => '- ' + it.t).join('\n');
-}
 const GEM = 'https://gemini.google.com/app';
 /** 글을 복사하고 제미나이를 연다. 복사가 안 되면 글 창(길게 눌러 복사). */
 async function toGem(title, t, done) {
@@ -541,7 +538,7 @@ async function toGem(title, t, done) {
   window.open(GEM, '_blank', 'noopener');
 }
 ACT.askGem = () => { const c = S.card, q = qOf(c.key); keepText(); return toGem('제미나이에게 묻기', askText(q, c), '문제와 답을 복사했어요. 제미나이 입력 칸에 붙여 넣어 주세요.'); };
-ACT.askDraw = () => { const c = S.card, q = qOf(c.key); keepText(); return toGem('그림으로 설명 요청', drawText(q, c), '그림 요청 글을 복사했어요. 제미나이 입력 칸에 붙여 넣어 주세요.'); };
+ACT.askBoth = () => { const c = S.card, q = qOf(c.key); keepText(); return toGem('그림까지 한 번에', askText(q, c, true), '설명과 그림 요청 글을 복사했어요. 제미나이 입력 칸에 붙여 넣어 주세요.'); };
 ACT.askOpen = () => { closeSheet(); window.open(GEM, '_blank', 'noopener'); };
 
 /* ---------- 다른 간격(더보기): 1주·2주·직접 넣기·날짜 고르기 ---------- */

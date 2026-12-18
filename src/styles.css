@@ -326,7 +326,7 @@ body:has(#upd:not([hidden])) #net{top:calc(96px + var(--fsadd))} /* 새 판 띠�
 .pgr:hover{background:var(--panel)}
 /* 골라 보기: 몇 회독 */
 .rsel{gap:10px;align-items:center;margin:10px 0 0}.rsel label{margin:0;white-space:nowrap}.rsel select{flex:1;max-width:260px}
-/* 제미나이에게 묻기 · 그림으로 설명 요청 */
+/* 제미나이에게 묻기 · 그림까지 한 번에 */
 .askg .sep{color:var(--mute)}.askg small{flex-basis:100%}
 /* 지도 탭(2026-12-17, 07번 '건설안전 뼈대 지도'를 앱 안으로). 화면 가득, 아래 탭 위까지. 지도 안은 px로(배치 셈이 글자 크기에 덜 흔들리게) */
 body.mapon{overflow:hidden;overscroll-behavior:none}

@@ -457,7 +457,7 @@ await step('12. AI 채점: 키가 없으면 단추 없음, 흉내 응답으로 �
   await pA.click('[data-act=aig]'); await pA.waitForSelector('.ans');
   const fb2 = await J(pA, (n1) => window.__aiCalls.slice(n1).map(c => c.u.split('/models/')[1].split(':')[0]).join(), n1);
   assert(fb2 === 'gemini-3.5-flash-lite', '그다음도 기본 모델을 부름: ' + fb2);
-  // 제미나이에게 묻기: 문제·모범답안·내 답을 복사하고 제미나이를 엶(정답을 연 뒤)
+  // 제미나이에게 묻기: 문제·모범답안·내 답을 복사하고 제미나이를 엶(정답을 연 뒤). 글 끝에 '그림'이라고 보내면 그릴 규칙
   const ask = await J(pA, async () => {
     let copied = '', opened = '';
     Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { copied = t; }}, configurable: true});
@@ -467,21 +467,23 @@ await step('12. AI 채점: 키가 없으면 단추 없음, 흉내 응답으로 �
     window.open = wo;
     return {copied, opened};
   });
-  assert(/\[문제\]\n/.test(ask.copied) && /\[모범답안\]\n- /.test(ask.copied) && /\[내 답\]\n하루 한도 다음 답/.test(ask.copied) && ask.opened === 'https://gemini.google.com/app', JSON.stringify(ask).slice(0, 300));
-  // 그림으로 설명 요청(묻기 오른쪽): 그림 요청 글·문제·모범답안(내 답은 안 보냄), 빈칸 문항은 채운 지문도
+  assert(/\[문제\]\n/.test(ask.copied) && /\[모범답안\]\n- /.test(ask.copied) && /\[내 답\]\n하루 한도 다음 답\n\n\[그림은 나중에\]\n이번에는 그림 없이 글로만 설명해 줘\. 내가 이 대화에서 '그림'이라고 보내면/.test(ask.copied)
+    && /\n- 모범답안에 없는 수치나 내용은 지어내지 마\.\n- 그림 아래에 [^\n]*$/.test(ask.copied) && !/설명 뒤에는/.test(ask.copied) && ask.opened === 'https://gemini.google.com/app', JSON.stringify(ask).slice(0, 300));
+  // 그림까지 한 번에(묻기 오른쪽): 같은 글에 '설명 뒤에 그림도'와 그림 규칙을 붙임(내 답도 보냄), 빈칸 문항은 채운 지문도
   const draw = async () => J(pA, async () => {
     let copied = '', opened = '';
     Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { copied = t; }}, configurable: true});
     const wo = window.open; window.open = u => { opened = u; return null; };
     const btns = [...document.querySelectorAll('.askg button')].map(b => b.dataset.act).join();
-    document.querySelector('[data-act=askDraw]').click();
+    document.querySelector('[data-act=askBoth]').click();
     await new Promise(r => setTimeout(r, 300));
     window.open = wo;
     return {copied, opened, btns};
   });
   const dr = await draw();
-  assert(dr.btns === 'askGem,askDraw' && /^산업안전지도사 2차\(건설안전\) 공부 중이야\. 아래 문제의 모범답안 내용을 한눈에 이해할 수 있게 그림/.test(dr.copied) && /\[문제\]\n/.test(dr.copied) && /\[모범답안\]\n- /.test(dr.copied)
-    && !/\[내 답\]/.test(dr.copied) && !/\[지문/.test(dr.copied) && dr.opened === 'https://gemini.google.com/app', '그림 요청 ' + JSON.stringify(dr).slice(0, 300));
+  assert(dr.btns === 'askGem,askBoth' && /^산업안전지도사 2차\(건설안전\) 공부 중이야\. 아래 문제의 모범답안과 내 답을 견줘서[^\n]*\n(이 문제는 \d+가지만 쓰면 돼\.\n)?설명 뒤에는 모범답안 내용을 한눈에 이해할 수 있게 그림\(도해\)도 그려 줘\.\n- 현장 모습/.test(dr.copied)
+    && /\n- 그림 아래에 [^\n]*\n\n\[문제\]\n/.test(dr.copied) && /\[모범답안\]\n- /.test(dr.copied) && /\[내 답\]\n하루 한도 다음 답$/.test(dr.copied)
+    && !/그림은 나중에/.test(dr.copied) && !/\[지문/.test(dr.copied) && dr.opened === 'https://gemini.google.com/app', '그림까지 한 번에 ' + JSON.stringify(dr).slice(0, 300));
   const qB = take(q => q.qtype === '단답형(빈칸)');
   await open(pA, qB.key); await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
   const db = await draw(), ps = (db.copied.split('[지문(빈칸을 채운 것)]\n')[1] || '').split('\n\n[모범답안]')[0];
@@ -494,7 +496,7 @@ await step('12. AI 채점: 키가 없으면 단추 없음, 흉내 응답으로 �
   await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
   await go(pA, '#settings'); await pA.waitForSelector('#aikey'); await J(pA, () => { const i = document.querySelector('#aikey'); i.value = ''; i.dispatchEvent(new Event('change', {bubbles: true})); });
   await waitFor(pA, () => window.__jd.S.set.aiKey === '');
-  return '모델 ' + r.call.u.split('/models/')[1].split(':')[0] + ', 하루 한도 때 Flash-Lite로 넘어감, 제미나이에게 묻기 복사·열기, 실패 때 안내 후 정답 보기 됨';
+  return '모델 ' + r.call.u.split('/models/')[1].split(':')[0] + ', 하루 한도 때 Flash-Lite로 넘어감, 제미나이에게 묻기·그림까지 한 번에 복사·열기, 실패 때 안내 후 정답 보기 됨';
 });
 
 await step('13. 데이터는 글자로만 들어가고(innerHTML에 그대로 넣지 않음), 앱을 열 때 Firestore에 쓰지 않음', async () => {
