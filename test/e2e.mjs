@@ -481,8 +481,10 @@ await step('12. AI 채점: 키가 없으면 단추 없음, 흉내 응답으로 �
     return {copied, opened, btns};
   });
   const dr = await draw();
-  assert(dr.btns === 'askGem,askBoth' && /^산업안전지도사 2차\(건설안전\) 공부 중이야\. 아래 문제의 모범답안과 내 답을 견줘서[^\n]*\n(이 문제는 \d+가지만 쓰면 돼\.\n)?설명 뒤에는 모범답안 내용을 한눈에 이해할 수 있게 그림\(도해\)도 그려 줘\.\n- 현장 모습/.test(dr.copied)
-    && /\n- 그림 아래에 [^\n]*\n\n\[문제\]\n/.test(dr.copied) && /\[모범답안\]\n- /.test(dr.copied) && /\[내 답\]\n하루 한도 다음 답$/.test(dr.copied)
+  const pre = dr.copied.split('\n\n[문제]\n')[0]; // 그림 부탁은 앞에 없고 맨 끝 [그림]에만
+  assert(dr.btns === 'askGem,askBoth' && /^산업안전지도사 2차\(건설안전\) 공부 중이야\. 아래 문제의 모범답안과 내 답을 견줘서[^\n]*(\n이 문제는 \d+가지만 쓰면 돼\.)?\n\n\[문제\]\n/.test(dr.copied) && !/그림/.test(pre)
+    && /\[모범답안\]\n- /.test(dr.copied) && /\[내 답\]\n하루 한도 다음 답\n\n\[그림\]\n글 설명을 끝까지 다 쓴 다음, 마지막에 [^\n]*그림\(도해\) 1장을 그려 줘\. 글 설명 없이 그림만 보내지 마\.\n- 현장 모습/.test(dr.copied)
+    && /\n- 그림 아래에 [^\n]*\n\n그림만 보냈다면, 내가 이 대화에서 '설명'이라고 보낼 때 위 요청대로 글로 설명해 줘\.$/.test(dr.copied)
     && !/그림은 나중에/.test(dr.copied) && !/\[지문/.test(dr.copied) && dr.opened === 'https://gemini.google.com/app', '그림까지 한 번에 ' + JSON.stringify(dr).slice(0, 300));
   const qB = take(q => q.qtype === '단답형(빈칸)');
   await open(pA, qB.key); await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
