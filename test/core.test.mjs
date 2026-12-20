@@ -547,6 +547,10 @@ test('줄 앞 대상 표시만 붙은 빈칸 지문 줄(2026-12-20): 기록 fp�
   const N2 = C.flatten(cp(bank)); N2.find(q => q.no === qb.no).passage[0] = qb.passage[0].replace(/^○ /, '○ (다른 대상) ');
   const res2 = C.spaceMigrate(N, N2, {[qb.key]: Object.assign({}, recs[qb.key], {miss: {[n0]: 1}})}, {});
   assert.deepEqual(Object.fromEntries(res2.recs)[qb.key].miss, {[k40(C.senLines(N2.find(q => q.no === qb.no))[0].t)]: 1});
+  // 문장 풀기 힌트 첫머리: 대상 표시 + 낱말 둘(띄어 쓴 표시도 표시만으로 끝나지 않게)
+  const N3 = C.flatten(cp(bank)), q3 = N3.find(q => q.no === qb.no); q3.passage[0] = qb.passage[0].replace(/^○ /, '○ (이동식 사다리) ');
+  assert.equal(C.senHints(q3).heads[0], '(이동식 사다리) ' + C.senHints(qb).heads[0]);
+  assert.deepEqual(C.senHints(q3).heads.slice(1), C.senHints(qb).heads.slice(1));
 });
 
 test('빈칸 문항 문장 메모(2026-12-18): 줄마다 항목, 옛 빈칸 메모는 그 글자가 처음 나오는 줄에 이어 붙임', () => {

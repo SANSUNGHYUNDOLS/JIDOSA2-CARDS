@@ -348,11 +348,13 @@ export function senAuto(pref, rec, today) {
   if (pref === 'blank') return false;
   return (rec?.hist || []).some(h => h && h.mode !== SEN && h.need > 0 && h.got >= h.need && h.d && h.d < today);
 }
-/** 문장 풀기 힌트: 줄마다 첫머리(머리표와 낱말 둘), 빈칸이던 말(줄 순서, 겹치면 한 번). */
+/** 줄 앞 대상 표시를 뗀 글(해체 문항 '(팽창제) …'과 같은 꼴, 빈칸 11문항 2026-12-20). 문장 줄은 빈칸을 채운 글이라 '( ㄱ )'는 없다. */
+const unlab = s => String(s ?? '').replace(/^\s*\([^()]{1,20}\)\s*/, '');
+/** 문장 풀기 힌트: 줄마다 첫머리(대상 표시가 있으면 그 표시 + 머리표와 낱말 둘), 빈칸이던 말(줄 순서, 겹치면 한 번). */
 export function senHints(q) {
   const L = senLines(q), seen = new Set(), words = [];
   for (const x of L) for (const w of x.b) if (!seen.has(w)) { seen.add(w); words.push(w); }
-  const heads = L.map(x => { const w = x.t.split(/\s+/).filter(Boolean), k = /^([①-⑳]|[가-힣]\.|\d+\.)$/.test(w[0] || '') ? 3 : 2; return w.slice(0, k).join(' ') + (w.length > k ? '…' : ''); });
+  const heads = L.map(x => { const t = unlab(x.t), lab = x.t.slice(0, x.t.length - t.length), w = t.split(/\s+/).filter(Boolean), k = /^([①-⑳]|[가-힣]\.|\d+\.)$/.test(w[0] || '') ? 3 : 2; return lab + w.slice(0, k).join(' ') + (w.length > k ? '…' : ''); });
   return {heads, words};
 }
 /** 골라 보기 'N회독 남은 문항'(사용자 2026-12-17 19:10 KST)의 자동 회독: 가장 적은 회독 수 + 1(ROUNDS까지). */
@@ -403,8 +405,6 @@ export const hm = ms => { const d = new Date(ms); return pad(d.getHours()) + ':'
  * 띄어쓰기만 바뀐 글은 같은 글로 보고, 불러오기 전 문항과 견주어 fp와 그 열쇠들을 새 글로 옮긴다.
  * 빈칸 지문 줄은 줄 앞 대상 표시 '(통나무비계) '만 붙거나 바뀐 것도 같은 줄로 본다(사용자 2026-12-20 '11개 모두 진행해'). */
 const sq = s => String(s ?? '').replace(/\s+/g, '');
-/** 줄 앞 대상 표시를 뗀 글(해체 문항 '(팽창제) …'과 같은 꼴). 문장 줄은 빈칸을 채운 글이라 '( ㄱ )'는 없다. */
-const unlab = s => String(s ?? '').replace(/^\s*\([^()]{1,20}\)\s*/, '');
 const ANS_F = ['answer', 'extra', 'common', 'kyu', 'ji'];
 /** 두 문항의 정답 항목 글을 자리끼리 짝짓는다. same: 물음·칸·항목 수가 같고 모든 짝이 띄어쓰기만 다름. */
 function ansPairs(oq, nq) {
