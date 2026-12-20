@@ -782,9 +782,12 @@ await step('19. 이전 문제: 앞 문항을 정답이 열린 채로 다시 보�
   // 1일로 다시 고르면 기록을 바꿔 쓰고(회독 수 1, 내 답안 1개) 하던 2번으로(체크 그대로)
   await pA.click(pickSel('1일'));
   await onCard(qB2.key);
+  // 먼저 고른 것의 늦은 스냅숏이 잠깐 덮을 수 있어 바뀐 값이 올 때까지 기다림(5초 넘으면 아래에서 실패)
+  await waitFor(pA, k => { const l = window.__jd.st.ans[k]?.list; return l?.length === 1 && l[0].p === 1440; }, qB1.key, 5000).catch(() => {});
   const r1b = await rec(pA, qB1.key), a1b = await J(pA, k => window.__jd.st.ans[k].list, qB1.key);
   const s2 = await J(pA, () => ({rev: window.__jd.S.card.revealed, ck: JSON.stringify(window.__jd.S.card.checks), done: window.__jd.S.sess.done.map(d => d.p)}));
   assert(r1b.reps === 1 && r1b.p === 1440 && r1b.hist.length === r1.hist.length && r1b.at > r1.at && r1b.nd === r1.nd && r1b.rd.at(-1).p === 1440, '다시 고른 기록 ' + JSON.stringify([r1b.reps, r1b.p, r1b.hist.length, r1.hist.length, r1b.nd, r1.nd, r1b.rd]));
+  if (!(a1b.length === 1 && a1b[0].p === 1440)) console.log('DIAG19', JSON.stringify(await J(pA, k => ({err: window.__jd.st.lastErr, pend: window.__jd.st.pend, ans: window.__jd.st.ans[k], hist: (window.__jd.S.sess.hist || []).filter(h => h.key === k).map(h => ({at: h.at, p: h.p, tx: h.card?.texts}))}), qB1.key)));
   assert(a1b.length === 1 && a1b[0].p === 1440 && a1b[0].text === '이전 시험 답', '다시 고른 내 답안 ' + JSON.stringify(a1b));
   assert(s2.rev && s2.ck === ck2 && JSON.stringify(s2.done) === '[1440]', '하던 문항 ' + JSON.stringify(s2));
   // 다시 이전 → 그대로 두기: 기록 안 바뀜
@@ -1333,7 +1336,7 @@ await step('27. 문항 파일 다시 불러오기: 띄어쓰기만 바뀐 문항
   return `${qa.no} 띄어쓰기 → 기록 fp·놓친 항목·항목 메모 옮김(개정됨 없음, 서버도), ${qr.no} 글자 → 개정됨, 안내 '${tmsg.slice(0, 60)}'`;
 });
 
-await step('28. 빈칸 문항 문장 메모: 메모 창은 문장마다 칸, 정답 연 뒤 지문 문장 아래·문장으로 풀기 줄 아래, 옛 빈칸 메모는 그 문장으로', async () => {
+await step('28. 빈칸 문항 문장 메모: 메모 창은 문장마다 칸, 정답 연 뒤 지문 문장 아래·문장으로 풀기 줄 아래, 옛 빈칸 메모는 그 문장으로, 빈칸은 누를 때마다 답·빈칸', async () => {
   await pA.setViewport({width: 412, height: 900});
   await go(pA, '#settings'); await press(pA, '[data-act=blankMode][data-v=blank]'); await waitFor(pA, () => window.__jd.S.set.blankMode === 'blank');
   const q = take(x => x.qtype === '단답형(빈칸)' && x.passage.length >= 3);
@@ -1345,6 +1348,10 @@ await step('28. 빈칸 문항 문장 메모: 메모 창은 문장마다 칸, 정
   await waitFor(pA, k => !!window.__jd.st.notes[k], q.key);
   await open(pA, q.key);
   assert(!(await pA.$('.psg .lm')), '정답 전에 문장 메모가 보임');
+  // 빈칸을 누르면 답, 다시 누르면 빈칸(2026-12-20)
+  const blT = async () => { await tap(pA, '.psg .bl'); return J(pA, () => { const b = document.querySelector('.psg .bl'); return b.classList.contains('open') + ':' + b.textContent; }); };
+  const pk = [await blT(), await blT(), await blT()];
+  assert(/^true:/.test(pk[0]) && /^false:\( [ㄱ-ㅎ] \)$/.test(pk[1]) && pk[2] === pk[0], '빈칸 열고 닫기 ' + JSON.stringify(pk));
   await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans .it');
   const lms = () => J(pA, () => [...document.querySelectorAll('.psg p')].map(p => p.querySelector('.lm')?.textContent || ''));
   const v1 = await lms(), im1 = await J(pA, () => document.querySelectorAll('.ans .tx em.im').length);

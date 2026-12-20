@@ -251,6 +251,7 @@ export function renderCard() {
 /** 넓은 화면 경계(960)를 넘나들면(태블릿 회전 등) 판·칸 자리가 바뀌므로 카드를 다시 그린다(쓴 글·커서 그대로). */
 WIDE.addEventListener('change', () => {
   if (S.view !== 'card' || !S.card || !S.sess) return;
+  if (S.solve !== 'hand' && !S.card.writing && !document.body.classList.contains('wpad-on')) return; // 떠올리기면 폭이 바뀌어도 배치가 같아 다시 그리지 않음
   const a = document.activeElement, sel = a?.id === 'ta' ? [a.selectionStart, a.selectionEnd] : null;
   keepText(); renderCard();
   const t = sel && $('#ta'); if (t) { t.focus({preventScroll: true}); try { t.setSelectionRange(sel[0], sel[1]); } catch (e) { /* 고를 수 없음 */ } }
@@ -321,7 +322,8 @@ ACT.item = btn => {
   const m = C.subModel(q, c.si, c.mode), cnt = $('#cnt'); if (cnt) cnt.textContent = ansHead(c, m);
   renderBar(); saveSess();
 };
-ACT.peek = b => { if (S.card.revealed) return; keepText(); S.card.peek[b.dataset.bl] = true; renderCard(); };
+/** 빈칸을 누르면 그 답, 다시 누르면 빈칸으로(사용자 2026-12-20 15:18 KST 질문, 15:20 '좋아 제작진행해'). 정답 연 뒤에는 그대로. 기록에는 안 남음. */
+ACT.peek = b => { if (S.card.revealed) return; keepText(); const L = b.dataset.bl; S.card.peek[L] = !S.card.peek[L]; renderCard(); };
 ACT.mode = b => {
   const c = S.card; keepText(); if (c.mode === b.dataset.mode) return;
   const back = c.si > 0; // 물음 2부터 형을 바꾸면 앞 물음도 그 형으로 다시 푼다
