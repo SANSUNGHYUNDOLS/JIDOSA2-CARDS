@@ -305,7 +305,7 @@ export function senLines(q) {
     while ((m = re.exec(src))) {
       if (m.index > pos) parts.push([src.slice(pos, m.index), false]);
       const v = ans[m[1]];
-      if (v != null) { parts.push([v, true]); b.push(v); } else parts.push([m[0], false]);
+      if (v != null) { parts.push([v, true, m[1]]); b.push(v); } else parts.push([m[0], false]); // 셋째 칸 = 빈칸 글자(내 빈칸 그리기에 씀)
       pos = re.lastIndex;
     }
     if (pos < src.length) parts.push([src.slice(pos), false]);
@@ -357,6 +357,70 @@ export function senHints(q) {
   const heads = L.map(x => { const t = unlab(x.t), lab = x.t.slice(0, x.t.length - t.length), w = t.split(/\s+/).filter(Boolean), k = /^([①-⑳]|[가-힣]\.|\d+\.)$/.test(w[0] || '') ? 3 : 2; return lab + w.slice(0, k).join(' ') + (w.length > k ? '…' : ''); });
   return {heads, words};
 }
+/* ---------- 내 빈칸(사용자 2026-12-20 23:54 KST '제작진행해줘') ----------
+   빈칸 문항 지문에서 고른 문구를 내 빈칸으로. note.ub = [{k: 줄 번호(0부터), t: 문구, n: 그 줄에서 몇째로 나온 것(0부터)}].
+   문제집 데이터·정답 항목·기록(fp·체크·AI 채점)은 그대로이고, 눌러서 떠올려 보는 용도. 띄어쓰기는 무시하고 찾고, 그 줄에 없으면 다른 줄에서 찾는다. */
+export const UB_MAX = 80;
+const fillRanges = parts => { let p = 0; const r = []; for (const [t, f] of parts || []) { if (f) r.push([p, p + t.length]); p += t.length; } return r; };
+const ubRe = t => new RegExp([...String(t).replace(/\s+/g, '')].map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'), 'g');
+/** 줄 x(senLines 한 줄)에서 문구 t가 나오는 자리 [s, e) 목록(원래 빈칸과 겹치는 것은 뺌). */
+function ubFinds(x, t) {
+  const out = [];
+  if (!x || !String(t ?? '').replace(/\s+/g, '')) return out;
+  const F = fillRanges(x.parts), re = ubRe(t);
+  let m;
+  while ((m = re.exec(x.t))) { const s = m.index, e = s + m[0].length; if (!F.some(([a, b]) => s < b && a < e)) out.push([s, e]); }
+  return out;
+}
+/** 내 빈칸 자리: {lines: 줄마다 [{i, s, e, no}], miss: 못 찾은 ub 번호, no: {ub 번호: 보이는 번호}}. 보이는 번호는 줄·자리 순으로 1부터. 겹치면 먼저 놓인 것이 이김. */
+export function ubPlace(q, ub) {
+  const L = senLines(q), lines = L.map(() => []), miss = [], no = {};
+  (ub || []).forEach((u, i) => {
+    const tryLine = (k, pref) => { const f = ubFinds(L[k], u?.t), c = pref != null && f[pref] ? [f[pref], ...f] : f; for (const [s, e] of c) if (!lines[k].some(y => s < y.e && y.s < e)) return [s, e]; return null; };
+    let k = Number.isInteger(u?.k) && L[u.k] ? u.k : -1, hit = k >= 0 ? tryLine(k, u.n || 0) : null;
+    for (let j = 0; !hit && j < L.length; j++) if (j !== k) { hit = tryLine(j, null); if (hit) k = j; }
+    if (hit) lines[k].push({i, s: hit[0], e: hit[1]}); else miss.push(i);
+  });
+  let c = 0;
+  lines.forEach(a => { a.sort((x, y) => x.s - y.s); a.forEach(x => { x.no = ++c; no[x.i] = c; }); });
+  return {lines, miss, no};
+}
+/** 채운 줄 k의 자리 [s, e)를 내 빈칸으로 더한 새 목록 {ub}, 안 되면 {err}. 앞뒤 빈칸은 뗀다. */
+export function ubAdd(q, ub, k, s, e) {
+  const x = senLines(q)[k];
+  if (!x) return {err: '문장을 찾지 못했어요.'};
+  s = Math.max(0, s | 0); e = Math.min(x.t.length, e | 0);
+  while (s < e && /\s/.test(x.t[s])) s++;
+  while (e > s && /\s/.test(x.t[e - 1])) e--;
+  if (e <= s) return {err: '빈칸으로 만들 글자를 골라 주세요.'};
+  if (e - s > UB_MAX) return {err: '한 번에 ' + UB_MAX + '자까지 고를 수 있어요.'};
+  if (fillRanges(x.parts).some(([a, b]) => s < b && a < e)) return {err: '원래 빈칸과 겹쳐요.'};
+  if (ubPlace(q, ub).lines[k].some(y => s < y.e && y.s < e)) return {err: '이미 내 빈칸이에요.'};
+  const t = x.t.slice(s, e), n = ubFinds(x, t).findIndex(([a]) => a === s);
+  return {ub: [...(ub || []), {k, t, n: Math.max(0, n)}]};
+}
+/** 지문 한 줄(senLines 한 줄)을 그릴 조각으로: {t, o}(그냥 글, o = 채운 줄 글 안 자리) · {t, L}(원래 빈칸) · {t, u, no}(내 빈칸). 조각을 이으면 줄 글. */
+export function ubSegs(x, places) {
+  const out = [], P = places || [];
+  let o = 0, run = '', ro = 0;
+  const flush = () => {
+    if (!run) return;
+    const end = ro + run.length;
+    let p = ro;
+    for (const y of P) {
+      if (y.e <= ro || y.s >= end) continue;
+      if (y.s > p) out.push({t: x.t.slice(p, y.s), o: p});
+      out.push({t: x.t.slice(y.s, y.e), u: y.i, no: y.no}); p = y.e;
+    }
+    if (p < end) out.push({t: x.t.slice(p, end), o: p});
+    run = '';
+  };
+  for (const [t, f, L] of x.parts || []) { if (f) { flush(); out.push({t, L}); } else { if (!run) ro = o; run += t; } o += t.length; }
+  flush();
+  return out;
+}
+/** 내 빈칸 보이는 번호: ①~⑳, 그 뒤는 (21). */
+export const ubNum = n => n >= 1 && n <= 20 ? String.fromCharCode(0x245F + n) : '(' + n + ')';
 /** 골라 보기 'N회독 남은 문항'(사용자 2026-12-17 19:10 KST)의 자동 회독: 가장 적은 회독 수 + 1(ROUNDS까지). */
 export function roundAuto(qs, recs) {
   let m = Infinity;
@@ -660,7 +724,7 @@ export function withSub(n0, si, v) {
 /** 문서의 모든 그림(물음 1 + 물음 2부터). 백업·그림 장 수에 쓴다. */
 export const notePics = n => [...(n?.pics || []), ...Object.values(n?.subs || {}).flatMap(s => s?.pics || [])].filter(p => p?.id);
 /** 어느 물음이든 내 메모·항목 메모·고친 힌트가 있나(골라 보기 '내 메모' 묶음). */
-export const noteAny = n => !!n && (subHasNote(noteSub(n, 0)) || Object.keys(n.subs || {}).some(k => subHasNote(noteSub(n, +k))) || Object.values(n.items || {}).some(Boolean) || Object.keys(n.hints || {}).length > 0);
+export const noteAny = n => !!n && (subHasNote(noteSub(n, 0)) || Object.keys(n.subs || {}).some(k => subHasNote(noteSub(n, +k))) || Object.values(n.items || {}).some(Boolean) || Object.keys(n.hints || {}).length > 0 || (n.ub || []).length > 0);
 
 /* ---------- 지도(07번 '건설안전 뼈대 지도'를 앱 안으로, 2026-12-17 사용자 '만들어') ---------- */
 /** 문항 번호(등급 포함)의 앱 열쇠(등급 뺀 번호). 기록과 같은 열쇠라 등급이 바뀌어도 이어진다. */

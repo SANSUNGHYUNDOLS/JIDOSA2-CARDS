@@ -110,6 +110,17 @@ details.qmap{margin:18px 0 6px}details.qmap>summary{cursor:pointer;min-height:44
 .bl{border:0;border-bottom:2px solid var(--hl);background:var(--hlbg);color:var(--ink);font-size:1em;font-weight:700;line-height:1.4;padding:1px 8px;border-radius:6px;cursor:pointer}
 .bl.open{background:var(--hl);color:#1a1a1a}
 .bl i{font-style:normal;opacity:.6;margin-right:4px;font-weight:600}
+.bl.ub{background:transparent;border:1.5px dashed var(--com);color:var(--com)}
+.bl.ub.open{background:var(--panel);color:var(--ink)}
+u.ubf{text-decoration:underline 2px var(--com);text-underline-offset:3px;text-decoration-skip-ink:none}
+#ubbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--barh,0px) + 12px);z-index:10;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 6px 6px 14px;box-shadow:0 4px 16px rgba(0,0,0,.2);font-size:.875rem}
+#ubbar[hidden]{display:none}
+#ubbar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#ubbar .ube{padding:6px 8px 6px 0;color:var(--mute)}
+#ubbar button{flex:none}
+.ubs{border-top:1px solid var(--line);margin-top:8px}
+.ubs .ubi{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:.875rem}.ubs .ubi span{flex:1}.ubs .ubi b{color:var(--com);margin-right:2px}
+.ubv .itx b{color:var(--com);margin-right:4px}
 .step{border-left:4px solid var(--com);padding:2px 0 2px 12px;margin:4px 0 14px}
 .sl{margin:0;font-weight:800;color:var(--com)}.sl small{color:var(--mute);font-weight:500;margin-left:6px}
 .sq{margin:4px 0 0;font-size:1.125rem;font-weight:600;line-height:1.5}

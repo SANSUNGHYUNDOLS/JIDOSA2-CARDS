@@ -61,7 +61,7 @@ function openCard(key) {
   const mode = C.isCommon(q) ? (rec?.mode === '규칙형' ? '지침형' : rec?.mode === '지침형' ? '규칙형' : q.stem_src === '지침형' ? '지침형' : '규칙형')
     : C.isBlank(q) && C.senAuto(S.set.blankMode, rec, today()) ? C.SEN : null;
   S.card = {key, mode, si: 0, revealed: false, hint: 0, hintUsed: false, writing: S.solve === 'type', texts: {}, marks: {}, keep: {}, segsOk: {},
-    checks: {}, ck: {}, ai: {}, aiMsg: '', aiWrong: [], aiBusy: false, aiUsed: false, peek: {}, subDone: [], openedAt: now(), focusTa: true};
+    checks: {}, ck: {}, ai: {}, aiMsg: '', aiWrong: [], aiBusy: false, aiUsed: false, peek: {}, upeek: {}, subDone: [], openedAt: now(), focusTa: true};
   saveSess();
   if (location.hash !== '#card') location.hash = '#card'; else renderCard();
   window.scrollTo(0, 0);
@@ -82,14 +82,22 @@ function metaChips(q, rec) {
   return c.join('');
 }
 function passageHtml(c, q) {
-  const ans = {};
-  for (const a of q.subs[0].answer || []) { const m = /^([ㄱ-ㅎ])\s*:\s*(.*)$/.exec(a.t); if (m) ans[m[1]] = m[2]; }
-  // 문장 메모(2026-12-18): 정답을 연 뒤 그 문장 바로 아래
-  const items = st.notes[c.key]?.items, LI = c.revealed && items ? C.lineItems(q) : [];
-  return '<div class="psg">' + q.passage.map((line, k) => { const lm = LI[k] ? C.itemMemo(items, LI[k]) : ''; return '<p>' + esc(line).replace(/\(\s*([ㄱ-ㅎ])\s*\)/g, (s, L) => {
-    const open = c.revealed || c.peek[L];
-    return `<button class="bl${open ? ' open' : ''}" data-act="peek" data-bl="${L}">${open ? '<i>' + L + '</i>' + esc(ans[L] || '?') : '( ' + L + ' )'}</button>`;
-  }) + (lm ? '<em class="lm">메모: ' + esc(lm) + '</em>' : '') + '</p>'; }).join('') + '</div>';
+  // 문장 메모(2026-12-18): 정답을 연 뒤 그 문장 바로 아래 · 내 빈칸(2026-12-20): 고른 문구를 ①② 칸으로(누를 때마다 답·빈칸), 정답 뒤엔 밑줄
+  // 줄은 조각으로 그림: 그냥 글은 <span data-o>(채운 줄 글 안 자리, 내 빈칸 고르기에 씀), 원래 빈칸은 data-bl, 내 빈칸은 data-ub
+  const n = st.notes[c.key], items = n?.items, LI = c.revealed && items ? C.lineItems(q) : [], L = C.senLines(q), P = C.ubPlace(q, n?.ub);
+  return '<div class="psg">' + q.passage.map((line, k) => {
+    const lm = LI[k] ? C.itemMemo(items, LI[k]) : '', pre = (/^\s*○\s*/.exec(line) || [''])[0];
+    const body = C.ubSegs(L[k], P.lines[k]).map(g => {
+      if (g.L) { const open = c.revealed || c.peek[g.L]; return `<button class="bl${open ? ' open' : ''}" data-act="peek" data-bl="${g.L}">${open ? '<i>' + g.L + '</i>' + esc(g.t) : '( ' + g.L + ' )'}</button>`; }
+      if (g.u != null) {
+        if (c.revealed) return `<u class="ubf" data-ub="${g.u}">${esc(g.t)}</u>`;
+        const open = c.upeek?.[g.u], no = C.ubNum(g.no);
+        return `<button class="bl ub${open ? ' open' : ''}" data-act="upeek" data-ub="${g.u}" aria-label="내 빈칸 ${no}">${open ? '<i>' + no + '</i>' + esc(g.t) : '( ' + no + ' )'}</button>`;
+      }
+      return `<span data-o="${g.o}">${esc(g.t)}</span>`;
+    }).join('');
+    return `<p data-k="${k}">` + esc(pre) + body + (lm ? '<em class="lm">메모: ' + esc(lm) + '</em>' : '') + '</p>';
+  }).join('') + '</div>';
 }
 function stepHtml(c, q, m) {
   const done = c.subDone.map((d, i) => d.ck ? `<span class="sd ${d.got >= d.req ? 'o' : d.got * 2 >= d.req ? 't' : 'x'}">${esc(q.subs[i].label || '물음' + (i + 1))} ${d.got}/${d.req}</span>` : `<span class="sd">${esc(q.subs[i].label || '물음' + (i + 1))}</span>`).join('');
@@ -153,7 +161,9 @@ function itemHtml(c, it, inert, note) {
   const a = c.ai[it.id];
   const aiTxt = a ? (a.s === 'hit' ? 'AI: 썼음' : a.s === 'part' ? 'AI: 일부' : 'AI: 빠짐') + (a.why ? ' · ' + a.why : '') : '';
   const im = !it.old && C.isBlank(qOf(c.key)) ? '' : C.itemMemo(note?.items, it); // 빈칸 문항은 빈칸 항목('ㄱ: 답') 말고 문장(줄)에 메모
-  const tx = it.parts ? it.parts.map(([t, f]) => f ? '<b class="fl">' + hl(t, note?.kw) + '</b>' : hl(t, note?.kw)).join('') : hl(it.t, note?.kw);
+  const ln = it.parts && note?.ub?.length ? /-l-(\d+)$/.exec(it.id) : null, ubl = ln ? C.ubPlace(qOf(c.key), note.ub).lines[+ln[1]] : null; // 문장으로 풀기 정답 줄: 내 빈칸 문구 밑줄
+  const tx = ubl?.length ? C.ubSegs({t: it.t, parts: it.parts}, ubl).map(g => g.L ? '<b class="fl">' + hl(g.t, note?.kw) + '</b>' : g.u != null ? '<u class="ubf">' + hl(g.t, note?.kw) + '</u>' : hl(g.t, note?.kw)).join('')
+    : it.parts ? it.parts.map(([t, f]) => f ? '<b class="fl">' + hl(t, note?.kw) + '</b>' : hl(t, note?.kw)).join('') : hl(it.t, note?.kw);
   const body = `<span class="ck" aria-hidden="true"></span><span class="tx">${tx}${it.numd ? ' <b class="numd">수치 다름</b>' : ''}${it.r ? ' <small>' + esc(it.r) + '</small>' : ''}${it.o ? '<em class="oth"><b>' + esc(it.ol) + '</b>' + esc(it.o) + '</em>' : ''}${it.n ? '<em>' + esc(it.n) + '</em>' : ''}${a ? `<em class="ai ${a.s}">${esc(aiTxt)}</em>` : ''}${im ? '<em class="im">메모: ' + esc(im) + '</em>' : ''}</span>`;
   const on = c.checks[it.id] ? ' on' : '';
   return inert ? `<div class="it${on}">${body}</div>` : `<button class="it${on}" data-act="item" data-id="${esc(it.id)}" aria-pressed="${!!c.checks[it.id]}">${body}</button>`;
@@ -215,7 +225,7 @@ export function renderCard() {
   const c = S.card, q = c && qOf(c.key);
   if (!c || !q || !S.sess) { renderNoCard(); return; }
   S.view = 'card'; showTabs(null);
-  const m = C.subModel(q, c.si, c.mode), rec = st.recs[c.key], n0 = st.notes[c.key], note = n0 && {items: n0.items, kw: C.noteSub(n0, c.si).kw}, pg = progress();
+  const m = C.subModel(q, c.si, c.mode), rec = st.recs[c.key], n0 = st.notes[c.key], note = n0 && {items: n0.items, kw: C.noteSub(n0, c.si).kw, ub: n0.ub}, pg = progress();
   // 넓은 화면에서 손글씨 판·타이핑 칸은 오른쪽 칸에(사용자 2026-12-20 14:55 KST 질문, 15:04 '타이핑칸도 동일하게. 제작진행해').
   // 왼쪽은 문제·정답과 그 아래 메모 칸·외우는 법 등, 오른쪽 판·칸은 왼쪽을 넘겨도 제자리. 타이핑은 정답 뒤 내 답안이 그 자리에.
   const hand = S.solve === 'hand', wr = c.writing && !c.revealed, mine = c.revealed ? myAnsHtml(c) + pastHtml(c) : '';
@@ -324,6 +334,7 @@ ACT.item = btn => {
 };
 /** 빈칸을 누르면 그 답, 다시 누르면 빈칸으로(사용자 2026-12-20 15:18 KST 질문, 15:20 '좋아 제작진행해'). 정답 연 뒤에는 그대로. 기록에는 안 남음. */
 ACT.peek = b => { if (S.card.revealed) return; keepText(); const L = b.dataset.bl; S.card.peek[L] = !S.card.peek[L]; renderCard(); };
+ACT.upeek = b => { if (S.card.revealed) return; keepText(); const u = S.card.upeek || (S.card.upeek = {}), i = b.dataset.ub; u[i] = !u[i]; renderCard(); };
 ACT.mode = b => {
   const c = S.card; keepText(); if (c.mode === b.dataset.mode) return;
   const back = c.si > 0; // 물음 2부터 형을 바꾸면 앞 물음도 그 형으로 다시 푼다
@@ -334,7 +345,7 @@ ACT.mode = b => {
 /** 빈칸 문항 [빈칸으로|문장으로] 풀기: 그 자리에서 바꾼다(체크·AI 채점·표시는 새로). 기록은 같은 문항 하나. */
 ACT.bmode = b => {
   const c = S.card; keepText(); const v = b.dataset.v === C.SEN ? C.SEN : null; if ((c.mode || null) === v) return;
-  c.mode = v; c.checks = {}; c.ck = {}; c.ai = {}; c.marks = {}; c.keep = {}; c.segsOk = {}; c.peek = {}; c.aiMsg = ''; c.aiWrong = []; delete c.first;
+  c.mode = v; c.checks = {}; c.ck = {}; c.ai = {}; c.marks = {}; c.keep = {}; c.segsOk = {}; c.peek = {}; c.upeek = {}; c.aiMsg = ''; c.aiWrong = []; delete c.first;
   renderCard();
 };
 ACT.solve = b => { // 카드 밖(오늘 화면 등)에서 바꾸면 지금 화면에 머문다
@@ -485,7 +496,7 @@ export function retry(all) {
   keepText();
   for (let si = all ? 0 : c.si; si <= c.si; si++) { keepFirst(c, si); clearSub(c, si); }
   if (all) { c.si = 0; c.subDone = []; }
-  c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = []; c.peek = {};
+  c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = []; c.peek = {}; c.upeek = {};
   c.writing = S.solve === 'type' || c.writing;
   renderCard(); window.scrollTo(0, 0);
   if (c.writing) $('#ta')?.focus(); // 안내 띄우지 않음(사용자 2026-12-18: 누를 때마다 카드를 가림, 다시 푼 것은 막대 머리 '다시 N번'에 보임)
@@ -570,6 +581,55 @@ ACT.askGem = () => { const c = S.card, q = qOf(c.key); keepText(); return toGem(
 ACT.askBoth = () => { const c = S.card, q = qOf(c.key); keepText(); return toGem('그림까지 한 번에', askText(q, c, true), '설명과 그림 요청 글을 복사했어요. 제미나이 입력 칸에 붙여 넣어 주세요.'); };
 ACT.askOpen = () => { closeSheet(); window.open(GEM, '_blank', 'noopener'); };
 
+/* ---------- 내 빈칸 만들기(2026-12-20): 지문에서 문구를 고르면 아래에 '빈칸으로 만들기' ---------- */
+/** 지금 고른 글이 지문 한 줄 안이면 {key, k, s, e, t}(채운 줄 글 안 자리), 안 되는 고르기면 {err}, 지문 밖이면 null. */
+function ubSelInfo() {
+  const c = S.card;
+  if (S.view !== 'card' || !c || S.sheet) return null;
+  const sel = getSelection();
+  if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0), el = x => x && (x.nodeType === 1 ? x : x.parentElement);
+  const a = el(r.startContainer)?.closest('.psg p[data-k]'), b = el(r.endContainer)?.closest('.psg p[data-k]');
+  if (!a && !b) return null;
+  if (a !== b) return {err: '한 문장 안에서 골라 주세요.'};
+  if ([...a.querySelectorAll('[data-bl]')].some(x => r.intersectsNode(x))) return {err: '원래 빈칸과 겹쳐요.'};
+  if ([...a.querySelectorAll('[data-ub]')].some(x => r.intersectsNode(x))) return {err: '이미 내 빈칸이에요.'};
+  const sp = [...a.querySelectorAll('[data-o]')].filter(x => r.intersectsNode(x));
+  if (!sp.length) return null;
+  const at = (x, nd, o) => { const rr = document.createRange(); rr.setStart(x, 0); rr.setEnd(nd, o); return rr.toString().length; };
+  const f = sp[0], g = sp[sp.length - 1], k = +a.dataset.k;
+  const s = +f.dataset.o + (f.contains(r.startContainer) ? at(f, r.startContainer, r.startOffset) : 0);
+  const e = +g.dataset.o + (g.contains(r.endContainer) ? at(g, r.endContainer, r.endOffset) : g.textContent.length);
+  const res = C.ubAdd(qOf(c.key), st.notes[c.key]?.ub, k, s, e);
+  return res.err ? {err: res.err} : {key: c.key, k, s, e, t: res.ub[res.ub.length - 1].t};
+}
+function ubShow(x) {
+  let el = document.getElementById('ubbar');
+  if (!x) { if (el) el.hidden = true; return; }
+  if (!el) { el = document.createElement('div'); el.id = 'ubbar'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.innerHTML = x.err ? `<span class="ube">${esc(x.err)}</span>`
+    : `<span>‘${esc(x.t.length > 14 ? x.t.slice(0, 14) + '…' : x.t)}’</span><button type="button" class="pri sm" data-act="ubMake">빈칸으로 만들기</button>`;
+  el.hidden = false;
+}
+let ubT = 0;
+document.addEventListener('selectionchange', () => {
+  const x = ubSelInfo();
+  clearTimeout(ubT);
+  if (x) { S.ubSel = x; ubShow(x); }
+  else ubT = setTimeout(() => { S.ubSel = null; ubShow(null); }, 700); // 단추를 누르는 사이 고른 글이 풀려도 누를 수 있게
+});
+ACT.ubMake = () => {
+  const x = S.ubSel, c = S.card;
+  if (!x || x.err || !c || c.key !== x.key || !ready()) return;
+  const q = qOf(c.key), n0 = st.notes[c.key] || {}, r = C.ubAdd(q, n0.ub, x.k, x.s, x.e);
+  if (r.err) { toast(r.err); return; }
+  keepText();
+  putDoc('note', c.key, Object.assign({kw: [], memo: '', items: {}, side: 'a', pics: []}, n0, {key: c.key, no: q.no, ub: r.ub, at: Math.max(now(), (n0.at || 0) + 1)}));
+  getSelection()?.removeAllRanges(); clearTimeout(ubT); S.ubSel = null; ubShow(null);
+  renderCard();
+  toast('내 빈칸으로 만들었어요. 지우려면 메모 → 수정에서 ✕를 누르세요.');
+};
+
 /* ---------- 다른 간격(더보기): 1주·2주·직접 넣기·날짜 고르기 ---------- */
 ACT.moreSheet = () => {
   const td = today(), mx = C.addDays(S.set.examDate, -1);
@@ -619,7 +679,10 @@ function memoViewHtml(c, q, n, msg) {
   const tx = s.memo.trim() ? '<div class="mtx">' + memoTextHtml(s.memo) + '</div>' : '';
   const im = its.length ? (c.revealed ? `<div class="imv"><h3>${imName(q)}</h3>` + its.map(it => `<p class="itx">${esc(it.t)}</p><p class="imm">${esc(C.itemMemo(n.items, it))}</p>`).join('') + '</div>'
     : `<p class="hint2">${imName(q)} ${its.length}개는 정답을 연 뒤에 보여요.</p>`) : '';
-  const body = kw + tx + picsHtml(s.pics, 'big') + im;
+  const U = C.isBlank(q) ? n.ub || [] : [], UP = U.length ? C.ubPlace(q, U) : null;
+  const ubv = U.length ? (c.revealed ? '<div class="imv ubv"><h3>내 빈칸</h3>' + U.map((u, i) => [UP.no[i] || 1e9, `<p class="itx"><b>${UP.no[i] ? C.ubNum(UP.no[i]) : '못 찾음'}</b> ${esc(u.t)}</p>`]).sort((a, b) => a[0] - b[0]).map(x => x[1]).join('') + '</div>'
+    : `<p class="hint2">내 빈칸 ${U.length}개는 정답을 연 뒤에 보여요.</p>`) : '';
+  const body = kw + tx + picsHtml(s.pics, 'big') + im + ubv;
   return `<div class="shb"><h2>${memoTitle(q, c.si)}</h2><p class="hint2">${esc(q.no)} · ${s.side === 'q' ? '문제와 함께 보여요' : '정답을 연 뒤에 보여요'}</p>${msg ? `<p class="saved" role="status">${esc(msg)}</p>` : ''}
     <div class="memov">${body || '<p class="hint2">이 물음에 보일 메모가 없어요. 수정을 눌러 적어 보세요.</p>'}</div>${oth.length ? `<p class="hint2 othm">물음 ${oth.map(i => i + 1).join('·')}에도 메모가 있어요.</p>` : ''}</div>
     <div class="row shf"><button class="sec" data-act="memoClose" style="flex:1">닫기</button><button class="pri" data-act="memoEdit" style="flex:1">수정</button></div>`;
@@ -634,8 +697,17 @@ function memoEditHtml(c, q, n, items) {
     <p class="hint2" id="picmsg" role="status">사진이나 캡처를 고르세요. 키보드가 있으면 Ctrl+V로 붙여 넣어도 돼요. 메모 하나에 ${PICS_PER_NOTE}장까지예요.</p>
     <label>보이는 때</label><div class="seg" role="group"><button data-act="memoSide" data-v="q" class="${S.memoSide === 'q' ? 'on' : ''}">문제와 함께</button><button data-act="memoSide" data-v="a" class="${S.memoSide === 'a' ? 'on' : ''}">정답을 연 뒤</button></div>
     ${items.length ? `<div class="ims"><label>${imName(q)}</label>${C.isBlank(q) ? '<p class="hint2">문장마다 이해하거나 외울 때 도움이 되는 말을 적어요. 정답을 열면 그 문장 아래에 보여요.</p>' : ''}` + items.map((it, i) => `<p class="itx">${esc(it.t)}</p><textarea data-im="${i}" rows="1" maxlength="300">${esc(C.itemMemo(n.items, it))}</textarea>`).join('') + '</div>' : `<p class="hint2">${imName(q)}는 정답을 연 뒤에 달 수 있어요.</p>`}</div>
+    ${C.isBlank(q) ? ubEditHtml(c, q) : ''}
     <div class="row shf"><button class="sec" data-act="memoCancel" style="flex:1">취소</button><button class="pri" data-act="memoSave" style="flex:1">저장</button></div>`;
 }
+/** 메모 고치기 창의 '내 빈칸' 목록(정답을 연 뒤): 번호·몇째 문장·문구와 ✕(저장을 눌러야 지워짐). */
+function ubEditHtml(c, q) {
+  const U = S.memoUb || [], P = C.ubPlace(q, U), line = i => P.lines.findIndex(a => a.some(x => x.i === i));
+  const rows = c.revealed ? U.map((u, i) => ({i, u, no: P.no[i], k: line(i)})).sort((a, b) => (a.no || 1e9) - (b.no || 1e9))
+    .map(x => `<div class="ubi"><span><b>${x.no ? C.ubNum(x.no) : '못 찾음'}</b> ${x.k >= 0 ? x.k + 1 + '째 문장 · ' : ''}${esc(x.u.t)}</span><button type="button" class="sec sm" data-act="ubDel" data-i="${x.i}" aria-label="내 빈칸 ${esc(x.u.t)} 지우기">✕</button></div>`).join('') : '';
+  return `<div class="ubs"><label>내 빈칸</label><p class="hint2">지문에서 문구를 길게 눌러 고르면(PC는 끌어서) 아래에 '빈칸으로 만들기'가 떠요.${U.length && !c.revealed ? ' 지금 ' + U.length + '개예요. 목록은 정답을 연 뒤에 보여요.' : U.length ? ' ✕를 누르고 저장하면 지워져요.' : ''}</p>${rows}</div>`;
+}
+ACT.ubDel = b => { (S.memoUbDel || (S.memoUbDel = new Set())).add(+b.dataset.i); b.closest('.ubi')?.remove(); };
 /** 항목·문장 메모 칸은 여러 줄(Enter로 줄바꿈, 사용자 2026-12-20 '진행해'). 칸은 쓰는 만큼 늘어남(CSS field-sizing), 그걸 모르는 브라우저만 여기서 늘림. */
 const IM_GROW = !(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
 const growIm = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; };
@@ -653,6 +725,7 @@ function memoOpen(mode, msg) {
     S.memoSide = s.side;
     S.memoPics = s.pics.map(p => ({id: p.id, w: p.w, h: p.h}));
     S.memoNew = new Map();
+    S.memoUb = (n.ub || []).slice(); S.memoUbDel = new Set(); // 내 빈칸: ✕는 저장할 때 반영
     const items = c.revealed ? memoItemsOf(c, q) : [];
     openSheet('memo', memoEditHtml(c, q, n, items), MEMO_SH);
     if (IM_GROW) document.querySelectorAll('textarea[data-im]').forEach(growIm);
@@ -662,14 +735,16 @@ function memoOpen(mode, msg) {
   }
   fillPics(document.getElementById('sheet'), S.memoNew);
 }
-ACT.memo = () => { if (!S.card) return; keepText(); memoOpen(hasSubNote(S.card, qOf(S.card.key)) ? 'view' : 'edit'); };
+/** 이 빈칸 문항에 내 빈칸이 있나(메모 창을 보기 화면으로 열지). */
+const hasUb = (c, q) => C.isBlank(q) && (st.notes[c.key]?.ub || []).length > 0;
+ACT.memo = () => { if (!S.card) return; keepText(); const q = qOf(S.card.key); memoOpen(hasSubNote(S.card, q) || hasUb(S.card, q) ? 'view' : 'edit'); };
 ACT.memoEdit = () => memoOpen('edit');
 ACT.memoSide = b => { S.memoSide = b.dataset.v; for (const x of b.parentNode.children) x.classList.toggle('on', x === b); };
 function memoVal() {
   const kw = ($('#mkw')?.value || '').split(/[,，]/).map(s => s.trim()).filter(Boolean).slice(0, 30);
   const items = {};
   document.querySelectorAll('[data-im]').forEach(el => { const k = S.memoItems?.[+el.dataset.im]; if (k && el.value.trim()) items[k] = el.value.trim(); });
-  return {kw, memo: ($('#mmemo')?.value || '').slice(0, 20000), items, side: S.memoSide, pics: (S.memoPics || []).map(p => p.id)};
+  return {kw, memo: ($('#mmemo')?.value || '').slice(0, 20000), items, side: S.memoSide, pics: (S.memoPics || []).map(p => p.id), ub: (S.memoUb || []).filter((_, i) => !S.memoUbDel?.has(i))};
 }
 function memoSave(force) {
   const c = S.card, q = qOf(c.key), v = memoVal();
@@ -682,13 +757,13 @@ function memoSave(force) {
   for (const p of pics) { const x = S.memoNew?.get(p.id); if (x) putPic(p.id, {key: c.key, mime: x.mime, w: p.w, h: p.h, u8: x.u8}); } // 그림을 먼저 올린다
   const keep = new Set(pics.map(p => p.id)), gone = s0.pics.filter(p => !keep.has(p.id)).map(p => p.id);
   // 시각은 이 기기가 아는 메모보다 늦게(기기 시계가 늦어도 '늦은 쪽만 남김' 규칙에 막히지 않게)
-  const done = putDoc('note', c.key, C.withSub(Object.assign({}, n0, {key: c.key, no: q.no, items, at: Math.max(now(), (n0.at || 0) + 1)}), c.si, {kw: v.kw, memo: v.memo, side: v.side, pics}));
+  const done = putDoc('note', c.key, C.withSub(Object.assign({}, n0, {key: c.key, no: q.no, items, at: Math.max(now(), (n0.at || 0) + 1)}, C.isBlank(q) ? {ub: v.ub} : {}), c.si, {kw: v.kw, memo: v.memo, side: v.side, pics}));
   if (gone.length) done.then(ok => { if (ok) gone.forEach(delPic); }); // 뺀 그림은 메모가 올라간 뒤에 지운다
   memoDrop(); // 올린 그림은 저장소가 새 주소를 가지므로 여기 임시 주소는 푼다(두 번 올리지 않게 비움)
   return true;
 }
 ACT.memoSave = () => { if (!ready()) return; memoSave(true); renderCard(); memoOpen('view', '저장했어요.'); };
-ACT.memoCancel = () => { if (hasSubNote(S.card, qOf(S.card.key))) memoOpen('view'); else { memoDrop(); closeSheet(); renderCard(); } };
+ACT.memoCancel = () => { const q = qOf(S.card.key); if (hasSubNote(S.card, q) || hasUb(S.card, q)) memoOpen('view'); else { memoDrop(); closeSheet(); renderCard(); } };
 /** 닫기(보기 화면)·Esc: 입력 화면이면 고친 내용을 저장하고 닫는다. */
 ACT.memoClose = () => {
   if (S.memoMode !== 'edit') { memoDrop(); closeSheet(); return; }

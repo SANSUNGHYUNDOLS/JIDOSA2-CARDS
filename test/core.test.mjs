@@ -553,6 +553,43 @@ test('줄 앞 대상 표시만 붙은 빈칸 지문 줄(2026-12-20): 기록 fp�
   assert.deepEqual(C.senHints(q3).heads.slice(1), C.senHints(qb).heads.slice(1));
 });
 
+test('내 빈칸(2026-12-20): 고른 문구를 내 빈칸으로, 원래 빈칸·내 빈칸과 겹치면 안 됨, 띄어쓰기·대상 표시가 바뀌어도 다시 찾고, 그 줄에 없으면 다른 줄, 없으면 못 찾음', () => {
+  const cp = o => JSON.parse(JSON.stringify(o));
+  const ok = x => x.parts.length >= 2 && !x.parts[0][1] && /^\S{3,}\s/.test(x.parts[0][0]);
+  const qb = QS.find(q => C.isBlank(q) && C.senLines(q).some(ok) && C.senLines(q).length >= 2);
+  assert.ok(qb, '빈칸 문항 없음');
+  const L = C.senLines(qb), k = L.findIndex(ok), x = L[k], w = x.t.split(/\s/)[0];
+  assert.ok(x.parts.some(p => p[1] && /^[ㄱ-ㅎ]$/.test(p[2])), '채운 빈칸 조각에 빈칸 글자');
+  const r1 = C.ubAdd(qb, [], k, 0, w.length + 1); // 뒤 빈칸은 뗌
+  assert.deepEqual(r1.ub, [{k, t: w, n: 0}]);
+  let p = 0, F = null; for (const [t, f] of x.parts) { if (f && !F) F = [p, p + t.length]; p += t.length; }
+  assert.equal(C.ubAdd(qb, r1.ub, k, F[0] - 1, F[0] + 1).err, '원래 빈칸과 겹쳐요.');
+  assert.equal(C.ubAdd(qb, r1.ub, k, 1, 2).err, '이미 내 빈칸이에요.');
+  assert.ok(C.ubAdd(qb, [], k, 3, 3).err && C.ubAdd(qb, [], k, 0, C.UB_MAX + 5).err);
+  const P = C.ubPlace(qb, r1.ub);
+  assert.deepEqual(P.lines[k], [{i: 0, s: 0, e: w.length, no: 1}]); assert.deepEqual(P.miss, []); assert.deepEqual(P.no, {0: 1});
+  const sg = C.ubSegs(x, P.lines[k]);
+  assert.equal(sg.map(g => g.t).join(''), x.t); assert.deepEqual(sg[0], {t: w, u: 0, no: 1}); assert.ok(sg.some(g => g.L && g.t === x.parts.find(q => q[1])[0]) && sg.some(g => g.o === w.length));
+  // 문제집이 바뀜: 그 낱말 사이에 띄어쓰기, 줄 앞 대상 표시 → 그래도 같은 줄에서 찾음
+  const N = C.flatten(cp(bank)), nq = N.find(q => q.no === qb.no);
+  nq.passage[k] = nq.passage[k].replace(w, w.slice(0, 1) + ' ' + w.slice(1)).replace(/^○ /, '○ (대상) ');
+  const P2 = C.ubPlace(nq, r1.ub), y = P2.lines[k][0];
+  assert.ok(y && C.senLines(nq)[k].t.slice(y.s, y.e) === w.slice(0, 1) + ' ' + w.slice(1), JSON.stringify(P2));
+  // 번호는 줄·자리 순: 뒤 줄 것을 먼저 만들어도 앞 줄이 ①
+  const k2 = L.findIndex((z, j) => j !== k && /\S{2,}/.test(z.parts.find(q => !q[1])?.[0] || ''));
+  if (k2 >= 0) {
+    const z = L[k2], zi = z.parts.findIndex(q => !q[1]), zo = z.parts.slice(0, zi).reduce((a, q) => a + q[0].length, 0), zs = zo + z.parts[zi][0].search(/\S/);
+    const r2 = C.ubAdd(qb, [], k2, zs, zs + 2), r3 = C.ubAdd(qb, r2.ub, k, 0, w.length), P3 = C.ubPlace(qb, r3.ub);
+    assert.equal(P3.no[1], k < k2 ? 1 : 2); assert.equal(P3.no[0], k < k2 ? 2 : 1);
+  }
+  // 그 줄에 없으면 다른 줄에서, 어디에도 없으면 못 찾음
+  const other = L.findIndex((z, j) => j !== k && !z.t.replace(/\s+/g, '').includes(w.replace(/\s+/g, '')));
+  if (other >= 0) assert.equal(C.ubPlace(qb, [{k: other, t: w, n: 0}]).lines[k].length, 1);
+  assert.deepEqual(C.ubPlace(qb, [{k, t: '이 지문에는 없는 문구입니다', n: 0}]).miss, [0]);
+  assert.ok(C.noteAny({key: 'x', ub: [{k: 0, t: w, n: 0}]}) && !C.noteAny({key: 'x', ub: []}));
+  assert.equal(C.ubNum(1) + C.ubNum(20) + C.ubNum(21), '①⑳(21)');
+});
+
 test('빈칸 문항 문장 메모(2026-12-18): 줄마다 항목, 옛 빈칸 메모는 그 글자가 처음 나오는 줄에 이어 붙임', () => {
   const B = QS.filter(C.isBlank);
   assert.equal(B.length, 60);
