@@ -1378,24 +1378,30 @@ await step('28. 빈칸 문항 문장 메모: 메모 창은 문장마다 칸, 정
   const ed = await J(pA, () => ({n: document.querySelectorAll('[data-im]').length, lab: document.querySelector('.ims label')?.textContent, vals: [...document.querySelectorAll('[data-im]')].map(e => e.value)}));
   assert(vh === '문장 메모' && ed.n === L.length && ed.lab === '문장 메모' && ed.vals[li] === `(${Lt}) 옛 빈칸 메모` && ed.vals.filter(Boolean).length === 1, '수정 칸 ' + JSON.stringify({vh, ed}));
   await pA.screenshot({path: OUT + '/e28-memo-edit-412.png'});
-  await pA.type('[data-im="0"]', '첫 문장 메모');
+  // 문장 메모 칸은 여러 줄(2026-12-20): Enter로 줄바꿈, 칸이 늘어남, 저장·보기·지문·정답 줄 아래 모두 줄 그대로
+  const h0 = await J(pA, () => { const e = document.querySelector('[data-im="0"]'); return {tag: e.tagName, h: e.offsetHeight}; });
+  await pA.type('[data-im="0"]', '첫 문장 메모'); await pA.keyboard.press('Enter'); await pA.keyboard.type('둘째 줄');
+  const h1 = await J(pA, () => document.querySelector('[data-im="0"]').offsetHeight);
+  assert(h0.tag === 'TEXTAREA' && h1 > h0.h + 10, '여러 줄 메모 칸 ' + JSON.stringify({h0, h1}));
   await tap(pA, '[data-act=memoSave]'); await pA.waitForSelector('.imv');
-  await waitFor(pA, ([k, a, b]) => { const it = window.__jd.st.notes[k]?.items || {}; return it[a] === '첫 문장 메모' && !!it[b]; }, [q.key, L[0].k, L[li].k]);
+  await waitFor(pA, ([k, a, b]) => { const it = window.__jd.st.notes[k]?.items || {}; return it[a] === '첫 문장 메모\n둘째 줄' && !!it[b]; }, [q.key, L[0].k, L[li].k]);
   const items = await J(pA, k => window.__jd.st.notes[k].items, q.key);
-  assert(!(oldK in items) && items[L[li].k] === `(${Lt}) 옛 빈칸 메모` && Object.keys(items).length === 2, '저장 뒤 열쇠 ' + JSON.stringify(items));
+  const vv = await J(pA, () => [...document.querySelectorAll('.imv .imm')].map(e => e.textContent));
+  assert(!(oldK in items) && items[L[li].k] === `(${Lt}) 옛 빈칸 메모` && Object.keys(items).length === 2 && vv.includes('첫 문장 메모\n둘째 줄'), '저장 뒤 열쇠 ' + JSON.stringify({items, vv}));
   await pA.keyboard.press('Escape');
-  const v2 = await lms();
-  assert(v2[0] === '메모: 첫 문장 메모' && v2[li] === `메모: (${Lt}) 옛 빈칸 메모` && v2.filter(Boolean).length === 2, '빈칸 풀기 지문 ' + JSON.stringify(v2));
+  const v2 = await lms(), ml = await J(pA, () => { const e = document.querySelector('.psg .lm'), cs = getComputedStyle(e); return {ws: cs.whiteSpace, lines: Math.round(e.getBoundingClientRect().height / parseFloat(cs.lineHeight))}; });
+  assert(v2[0] === '메모: 첫 문장 메모\n둘째 줄' && v2[li] === `메모: (${Lt}) 옛 빈칸 메모` && v2.filter(Boolean).length === 2 && ml.ws === 'pre-wrap' && ml.lines >= 2, '빈칸 풀기 지문 ' + JSON.stringify({v2, ml}));
   const ov = await overflow(pA); assert(!ov.length, '넘침 ' + ov.join());
   await pA.screenshot({path: OUT + '/e28-blank-412.png', fullPage: true});
   // 문장으로 풀기로 바꾸면 정답 줄 아래 같은 메모
   await tap(pA, '[data-act=bmode][data-v="문장"]'); await waitFor(pA, () => window.__jd.S.card.mode === '문장' && document.querySelector('.ans .it'));
   const v3 = await J(pA, () => [...document.querySelectorAll('.ans .it')].map(b => b.querySelector('em.im')?.textContent || ''));
-  assert(v3.length === L.length && v3[0] === '메모: 첫 문장 메모' && v3[li] === `메모: (${Lt}) 옛 빈칸 메모` && v3.filter(Boolean).length === 2, '문장 풀기 줄 ' + JSON.stringify(v3));
+  const ws3 = await J(pA, () => getComputedStyle(document.querySelector('.ans .it em.im')).whiteSpace);
+  assert(v3.length === L.length && v3[0] === '메모: 첫 문장 메모\n둘째 줄' && v3[li] === `메모: (${Lt}) 옛 빈칸 메모` && v3.filter(Boolean).length === 2 && ws3 === 'pre-wrap', '문장 풀기 줄 ' + JSON.stringify({v3, ws3}));
   await pA.screenshot({path: OUT + '/e28-sen-412.png', fullPage: true});
   await go(pA, '#settings'); await press(pA, '[data-act=blankMode][data-v=auto]'); await waitFor(pA, () => window.__jd.S.set.blankMode === 'auto');
   await go(pA, '#today');
-  return `${q.no} 문장 ${L.length}줄: 옛 빈칸 메모 ${Lt} → ${li + 1}째 문장, 새 메모 1째 문장, 빈칸·문장 풀기 모두 그 줄 아래`;
+  return `${q.no} 문장 ${L.length}줄: 옛 빈칸 메모 ${Lt} → ${li + 1}째 문장, 새 두 줄 메모 1째 문장, 빈칸·문장 풀기 모두 그 줄 아래(줄바꿈 그대로)`;
 });
 
 await step('29. 넓은 화면(태블릿 가로) 손글씨·타이핑: 판·칸은 오른쪽 칸(문제 50 : 판 50, 아래 막대 위까지 차고 제자리), 정답·메모·외우는 법은 왼쪽, 판이 늘면 판 칸만 넘김, 돌려도 쓴 것 그대로', async () => {

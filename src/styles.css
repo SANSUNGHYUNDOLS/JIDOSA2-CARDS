@@ -144,7 +144,7 @@ textarea:focus,input:focus,select:focus{outline:2px solid var(--com);outline-off
 .tx small{color:var(--mute);font-size:.75rem;margin-left:4px;white-space:nowrap}
 .tx em{display:block;font-style:normal;font-size:.8125rem;color:var(--mute);margin-top:3px}
 .tx em.ai{font-weight:700}.tx em.hit{color:var(--o)}.tx em.part{color:var(--t)}.tx em.miss{color:var(--x)}
-.tx em.im{color:var(--com);font-weight:600}
+.tx em.im{color:var(--com);font-weight:600;white-space:pre-wrap}
 .tx em.oth{font-size:.75rem;line-height:1.45}.tx em.oth b{font-weight:700;margin-right:5px;color:var(--mute)}
 .tx b.numd{display:inline-block;font-size:.6875rem;font-weight:700;color:var(--t);border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:1px;white-space:nowrap}
 mark{background:var(--hlbg);color:inherit;border-radius:3px;padding:0 1px;box-shadow:inset 0 -2px 0 var(--hl)}
@@ -226,6 +226,7 @@ body:has(#upd:not([hidden])) #net{top:calc(96px + var(--fsadd))} /* 새 판 띠�
 .cmp b{font-size:.8125rem;color:var(--mute)}
 .ims{border-top:1px solid var(--line);margin-top:8px}
 .ims .itx{font-size:.875rem;margin:10px 0 4px}
+.ims textarea{margin-top:0;resize:none;field-sizing:content;min-height:calc(1.5em + 22px);max-height:40vh;overflow-y:auto}
 /* 골라 보기 */
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .chips button{min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--bg);padding:0 14px;font-size:.875rem;font-weight:700;cursor:pointer}
@@ -469,4 +470,4 @@ body.mapon{overflow:hidden;overscroll-behavior:none}
 .hint .shd{margin:4px 0 0;padding-left:1.7em}.hint .shd li{margin:2px 0}
 .hint .shx{display:block;margin-top:2px}
 /* 빈칸 문항 문장 메모: 정답을 연 뒤 지문 문장 아래(2026-12-18) */
-.psg .lm{display:block;font-style:normal;font-size:.8125rem;line-height:1.5;color:var(--com);font-weight:600;margin:2px 0 4px}
+.psg .lm{display:block;font-style:normal;font-size:.8125rem;line-height:1.5;color:var(--com);font-weight:600;margin:2px 0 4px;white-space:pre-wrap}

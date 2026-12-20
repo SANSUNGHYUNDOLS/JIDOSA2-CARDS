@@ -632,9 +632,13 @@ function memoEditHtml(c, q, n, items) {
     <div class="row"><button type="button" class="sec" data-act="picAdd">그림 넣기</button><input type="file" id="picf" data-chg="picf" accept="image/*" multiple hidden></div>
     <p class="hint2" id="picmsg" role="status">사진이나 캡처를 고르세요. 키보드가 있으면 Ctrl+V로 붙여 넣어도 돼요. 메모 하나에 ${PICS_PER_NOTE}장까지예요.</p>
     <label>보이는 때</label><div class="seg" role="group"><button data-act="memoSide" data-v="q" class="${S.memoSide === 'q' ? 'on' : ''}">문제와 함께</button><button data-act="memoSide" data-v="a" class="${S.memoSide === 'a' ? 'on' : ''}">정답을 연 뒤</button></div>
-    ${items.length ? `<div class="ims"><label>${imName(q)}</label>${C.isBlank(q) ? '<p class="hint2">문장마다 이해하거나 외울 때 도움이 되는 말을 적어요. 정답을 열면 그 문장 아래에 보여요.</p>' : ''}` + items.map((it, i) => `<p class="itx">${esc(it.t)}</p><input type="text" data-im="${i}" value="${esc(C.itemMemo(n.items, it))}" maxlength="300">`).join('') + '</div>' : `<p class="hint2">${imName(q)}는 정답을 연 뒤에 달 수 있어요.</p>`}</div>
+    ${items.length ? `<div class="ims"><label>${imName(q)}</label>${C.isBlank(q) ? '<p class="hint2">문장마다 이해하거나 외울 때 도움이 되는 말을 적어요. 정답을 열면 그 문장 아래에 보여요.</p>' : ''}` + items.map((it, i) => `<p class="itx">${esc(it.t)}</p><textarea data-im="${i}" rows="1" maxlength="300">${esc(C.itemMemo(n.items, it))}</textarea>`).join('') + '</div>' : `<p class="hint2">${imName(q)}는 정답을 연 뒤에 달 수 있어요.</p>`}</div>
     <div class="row shf"><button class="sec" data-act="memoCancel" style="flex:1">취소</button><button class="pri" data-act="memoSave" style="flex:1">저장</button></div>`;
 }
+/** 항목·문장 메모 칸은 여러 줄(Enter로 줄바꿈, 사용자 2026-12-20 '진행해'). 칸은 쓰는 만큼 늘어남(CSS field-sizing), 그걸 모르는 브라우저만 여기서 늘림. */
+const IM_GROW = !(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
+const growIm = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; };
+if (IM_GROW) document.addEventListener('input', e => { if (e.target.matches?.('textarea[data-im]')) growIm(e.target); });
 /** 아직 올리지 않은 그림을 버린다(주소 풀기). */
 function memoDrop() { for (const v of S.memoNew?.values() || []) URL.revokeObjectURL(v.url); S.memoNew = null; }
 /** 메모 창: 닫기·수정 줄은 늘 창 맨 아래, 넓은 화면에서도 아래 막대 '메모' 자리에서 열고 닫게(2026-12-17). */
@@ -650,6 +654,7 @@ function memoOpen(mode, msg) {
     S.memoNew = new Map();
     const items = c.revealed ? memoItemsOf(c, q) : [];
     openSheet('memo', memoEditHtml(c, q, n, items), MEMO_SH);
+    if (IM_GROW) document.querySelectorAll('textarea[data-im]').forEach(growIm);
     S.memoItems = items.map(it => C.imKey(it));
     S.memoOld = items.flatMap(it => (it.old || []).map(([, k]) => k)); // 옛 빈칸 메모 열쇠: 저장하면 문장 메모로 옮겼으니 지운다
     S.memoOrig = memoVal();
