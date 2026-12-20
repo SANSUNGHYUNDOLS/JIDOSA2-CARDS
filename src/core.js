@@ -400,8 +400,11 @@ export const hm = ms => { const d = new Date(ms); return pad(d.getHours()) + ':'
 
 /* ---------- 문항 파일을 다시 불러올 때 띄어쓰기만 바뀐 글(사용자 2026-12-18 '앱도 같이 고치기') ----------
  * 정답 글이 바뀌면 기록의 fp가 달라져 '개정됨'이 붙고 다음에 풀 때 놓친 항목을 지운다. 항목 메모·놓친 항목은 글 앞 40자로 찾는다.
- * 띄어쓰기만 바뀐 글은 같은 글로 보고, 불러오기 전 문항과 견주어 fp와 그 열쇠들을 새 글로 옮긴다. */
+ * 띄어쓰기만 바뀐 글은 같은 글로 보고, 불러오기 전 문항과 견주어 fp와 그 열쇠들을 새 글로 옮긴다.
+ * 빈칸 지문 줄은 줄 앞 대상 표시 '(통나무비계) '만 붙거나 바뀐 것도 같은 줄로 본다(사용자 2026-12-20 '11개 모두 진행해'). */
 const sq = s => String(s ?? '').replace(/\s+/g, '');
+/** 줄 앞 대상 표시를 뗀 글(해체 문항 '(팽창제) …'과 같은 꼴). 문장 줄은 빈칸을 채운 글이라 '( ㄱ )'는 없다. */
+const unlab = s => String(s ?? '').replace(/^\s*\([^()]{1,20}\)\s*/, '');
 const ANS_F = ['answer', 'extra', 'common', 'kyu', 'ji'];
 /** 두 문항의 정답 항목 글을 자리끼리 짝짓는다. same: 물음·칸·항목 수가 같고 모든 짝이 띄어쓰기만 다름. */
 function ansPairs(oq, nq) {
@@ -444,10 +447,11 @@ export function spaceMigrate(oqs, nqs, recs, notes) {
   for (const nq of nqs || []) {
     const oq = om[nq.key];
     if (!oq) continue;
-    const {pairs, same} = ansPairs(oq, nq), ol = senLines(oq), nl = senLines(nq);
-    if (ol.length === nl.length) ol.forEach((x, k) => pairs.push([x.t, nl[k].t])); // 문장으로 풀기의 줄(놓친 항목 열쇠)
-    const km = {};
-    for (const [a, b] of pairs) if (a !== b && sq(a) === sq(b)) { const ka = String(a).slice(0, 40), kb = String(b).slice(0, 40); if (ka !== kb) km[ka] = kb; }
+    const {pairs, same} = ansPairs(oq, nq), ol = senLines(oq), nl = senLines(nq), lp = [];
+    if (ol.length === nl.length) ol.forEach((x, k) => lp.push([x.t, nl[k].t])); // 문장으로 풀기의 줄(놓친 줄·문장 메모 열쇠)
+    const km = {}, put = (a, b) => { const ka = String(a).slice(0, 40), kb = String(b).slice(0, 40); if (ka !== kb) km[ka] = kb; };
+    for (const [a, b] of pairs) if (a !== b && sq(a) === sq(b)) put(a, b);
+    for (const [a, b] of lp) if (a !== b && sq(unlab(a)) === sq(unlab(b))) put(a, b); // 띄어쓰기만, 또는 줄 앞 대상 표시만 다른 줄
     const ofp = fpOf(oq), nfp = fpOf(nq), sp = ofp !== nfp && same;
     if (sp) spaced++;
     const r = recs?.[nq.key];

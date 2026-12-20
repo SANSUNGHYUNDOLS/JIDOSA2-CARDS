@@ -528,6 +528,27 @@ test('띄어쓰기만 바뀐 문항(2026-12-18): 다시 불러올 때 fp·놓친
   assert.equal(again.recs.length + again.notes.length + again.spaced, 0);
 });
 
+test('줄 앞 대상 표시만 붙은 빈칸 지문 줄(2026-12-20): 기록 fp는 그대로, 놓친 줄·문장 메모 열쇠를 새 줄로', () => {
+  const cp = o => JSON.parse(JSON.stringify(o)), N = C.flatten(cp(bank)), nq = no => N.find(q => q.no === no);
+  const qb = QS.find(q => C.isBlank(q) && q.passage.length >= 3 && q.passage.slice(0, 2).every(l => /^○ /.test(l)));
+  assert.ok(qb, '빈칸 문항 없음');
+  const lab = l => l.replace(/^○ /, '○ (대상) ');
+  nq(qb.no).passage[0] = lab(qb.passage[0]); nq(qb.no).passage[1] = lab(qb.passage[1]);
+  const k40 = t => t.slice(0, 40), L = C.senLines(qb), L2 = C.senLines(nq(qb.no));
+  const k0 = k40(L[0].t), k1 = k40(L[1].t), k2 = k40(L[2].t), n0 = k40(L2[0].t), n1 = k40(L2[1].t);
+  assert.ok(n0.startsWith('(대상) ') && n0 !== k0 && k40(L2[2].t) === k2);
+  const recs = {[qb.key]: {key: qb.key, no: qb.no, fp: C.fpOf(qb), miss: {[k0]: 1, [k2]: 2}, at: 7, reps: 1, hist: []}};
+  const notes = {[qb.key]: {key: qb.key, items: {[k1]: '둘째 줄 메모'}, memo: '그대로', at: 3}};
+  const res = C.spaceMigrate(QS, N, recs, notes), RM = Object.fromEntries(res.recs), NM = Object.fromEntries(res.notes);
+  assert.equal(res.spaced, 0); assert.equal(C.fpOf(nq(qb.no)), C.fpOf(qb)); // 정답 글 그대로 → 기록 fp 그대로
+  assert.deepEqual(RM[qb.key].miss, {[n0]: 1, [k2]: 2}); assert.equal(RM[qb.key].at, 8); assert.equal(RM[qb.key].fp, C.fpOf(qb));
+  assert.deepEqual(NM[qb.key].items, {[n1]: '둘째 줄 메모'}); assert.equal(NM[qb.key].memo, '그대로');
+  // 표시가 바뀌어도(대상 → 다른 대상) 같은 줄로 옮김
+  const N2 = C.flatten(cp(bank)); N2.find(q => q.no === qb.no).passage[0] = qb.passage[0].replace(/^○ /, '○ (다른 대상) ');
+  const res2 = C.spaceMigrate(N, N2, {[qb.key]: Object.assign({}, recs[qb.key], {miss: {[n0]: 1}})}, {});
+  assert.deepEqual(Object.fromEntries(res2.recs)[qb.key].miss, {[k40(C.senLines(N2.find(q => q.no === qb.no))[0].t)]: 1});
+});
+
 test('빈칸 문항 문장 메모(2026-12-18): 줄마다 항목, 옛 빈칸 메모는 그 글자가 처음 나오는 줄에 이어 붙임', () => {
   const B = QS.filter(C.isBlank);
   assert.equal(B.length, 60);
