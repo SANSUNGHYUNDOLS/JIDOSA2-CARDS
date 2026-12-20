@@ -171,7 +171,7 @@ function ansHtml(c, q, m, note) {
     else h += `<div class="grp ${g.tag}">${C.isCommon(q) ? '<p class="gt">' + esc(g.title) + ' ' + g.items.length + '</p>' : ''}${list}</div>`;
   }
   h += '<p class="askg"><button class="lnk" data-act="askGem">제미나이에게 묻기</button><span class="sep" aria-hidden="true">·</span><button class="lnk" data-act="askBoth">그림까지 한 번에</button>'
-    + '<small>문제·모범답안(쓴 답이 있으면 내 답도)을 복사하고 제미나이를 열어요. 묻기만 했어도 같은 대화에 \'그림\'이라고 보내면 그려 주고, 그림만 왔으면 \'설명\'이라고 보내면 글로 설명해 줘요. 그림은 저장해서 메모의 \'그림 넣기\'로 붙일 수 있어요.</small></p>';
+    + '<small>문제·모범답안(쓴 답이 있으면 내 답도)을 복사하고 제미나이를 열어요(화면을 나눠 쓰면 복사만 해요). 묻기만 했어도 같은 대화에 \'그림\'이라고 보내면 그려 주고, 그림만 왔으면 \'설명\'이라고 보내면 글로 설명해 줘요. 그림은 저장해서 메모의 \'그림 넣기\'로 붙일 수 있어요.</small></p>';
   return h + '</section>';
 }
 /** 외우는 법 팁: 이 물음 몫, 물음이 여럿이면 아래에 접은 '문항 전체 팁 보기'. */
@@ -550,14 +550,18 @@ export function askText(q, c, draw = false) {
 const psgText = (q, c) => { if (C.isSen(q, c.mode)) return ''; const p = C.fillPassage(q); return p.length ? '\n\n[지문(빈칸을 채운 것)]\n' + p.join('\n') : ''; };
 const GEM = 'https://gemini.google.com/app';
 /** 글을 복사하고 제미나이를 연다. 복사가 안 되면 글 창(길게 눌러 복사). */
+/** 화면을 나눠 쓰는 중인가(사용자 2026-12-20 '제작진행해': 앱 페어로 왼쪽 앱·오른쪽 제미나이). 터치가 주인 기기에서 앱 창이 화면 폭의 75% 미만일 때. PC(마우스)·전체 화면은 아님. */
+const splitView = () => { try { return matchMedia('(pointer: coarse)').matches && screen.width > 0 && innerWidth < screen.width * 0.75; } catch (e) { return false; } };
 async function toGem(title, t, done) {
+  const side = splitView(); // 나눠 쓰면 글만 복사(제미나이를 열면 나눈 화면이 바뀔 수 있음)
   try { await navigator.clipboard.writeText(t); }
   catch (e) {
-    openSheet('ask', `<h2>${esc(title)}</h2><p class="hint2">자동 복사가 안 됐어요. 아래 글을 길게 눌러 모두 복사한 뒤 제미나이 입력 칸에 붙여 넣어 주세요.</p>
+    openSheet('ask', `<h2>${esc(title)}</h2><p class="hint2">자동 복사가 안 됐어요. 아래 글을 길게 눌러 모두 복사한 뒤 ${side ? '옆 ' : ''}제미나이 입력 칸에 붙여 넣어 주세요.</p>
       <textarea readonly rows="10" style="width:100%">${esc(t)}</textarea>
-      <div class="row" style="margin-top:12px"><button class="sec" data-act="sheetClose" style="flex:1">닫기</button><button class="pri" data-act="askOpen" style="flex:1">제미나이 열기</button></div>`);
+      <div class="row" style="margin-top:12px"><button class="sec" data-act="sheetClose" style="flex:1">닫기</button>${side ? '' : '<button class="pri" data-act="askOpen" style="flex:1">제미나이 열기</button>'}</div>`);
     return;
   }
+  if (side) { toast(done.replace('제미나이 입력 칸', '옆 제미나이 입력 칸'), 5000); return; }
   toast(done, 4000);
   window.open(GEM, '_blank', 'noopener');
 }

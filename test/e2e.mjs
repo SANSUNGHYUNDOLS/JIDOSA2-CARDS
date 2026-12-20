@@ -485,6 +485,20 @@ await step('12. AI 채점: 키가 없으면 단추 없음, 흉내 응답으로 �
     && /\n- 그림 아래에 [^\n]*\n\n\[문제\]\n/.test(dr.copied) && /\[모범답안\]\n- /.test(dr.copied)
     && /\[내 답\]\n하루 한도 다음 답\n\n그림만 보냈다면, 내가 '설명'이라고 보낼 때 1번대로 글로 설명해 줘\.$/.test(dr.copied)
     && !/그림은 나중에|\[그림\]|\[지문/.test(dr.copied) && dr.opened === 'https://gemini.google.com/app', '그림까지 한 번에 ' + JSON.stringify(dr).slice(0, 300));
+  // 화면을 나눠 쓰면(터치 기기에서 앱 창이 화면 폭의 75% 미만, 2026-12-20) 글만 복사하고 제미나이는 안 엶, 안내는 '옆 제미나이'. 전체 화면 터치는 지금처럼 엶
+  const sp = await J(pA, async () => {
+    let copied = '', opened = '';
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { copied = t; }}, configurable: true});
+    const wo = window.open, mm = window.matchMedia, sw = Object.getOwnPropertyDescriptor(Screen.prototype, 'width');
+    window.open = u => { opened = u; return null; };
+    window.matchMedia = q => /pointer:\s*coarse/.test(q) ? {matches: true, media: q, addEventListener() {}, removeEventListener() {}} : mm.call(window, q);
+    const tap = async w => { copied = ''; opened = ''; Object.defineProperty(Screen.prototype, 'width', {get: () => w, configurable: true}); document.querySelector('[data-act=askBoth]').click(); await new Promise(r => setTimeout(r, 300)); return {n: copied.length, opened, toast: document.getElementById('toast')?.textContent || ''}; };
+    const split = await tap(Math.ceil(innerWidth / 0.7)), full = await tap(innerWidth);
+    window.open = wo; window.matchMedia = mm; Object.defineProperty(Screen.prototype, 'width', sw);
+    return {split, full, small: document.querySelector('.askg small')?.textContent || ''};
+  });
+  assert(sp.split.n > 100 && sp.split.opened === '' && /복사했어요\. 옆 제미나이 입력 칸에 붙여 넣어 주세요\./.test(sp.split.toast)
+    && sp.full.n > 100 && sp.full.opened === 'https://gemini.google.com/app' && !/옆 제미나이/.test(sp.full.toast) && /화면을 나눠 쓰면 복사만 해요/.test(sp.small), '나눈 화면 ' + JSON.stringify(sp).slice(0, 400));
   const qB = take(q => q.qtype === '단답형(빈칸)');
   await open(pA, qB.key); await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
   const db = await draw(), ps = (db.copied.split('[지문(빈칸을 채운 것)]\n')[1] || '').split('\n\n[모범답안]')[0];
