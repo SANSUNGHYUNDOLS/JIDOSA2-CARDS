@@ -550,8 +550,9 @@ export function askText(q, c, draw = false) {
 const psgText = (q, c) => { if (C.isSen(q, c.mode)) return ''; const p = C.fillPassage(q); return p.length ? '\n\n[지문(빈칸을 채운 것)]\n' + p.join('\n') : ''; };
 const GEM = 'https://gemini.google.com/app';
 /** 글을 복사하고 제미나이를 연다. 복사가 안 되면 글 창(길게 눌러 복사). */
-/** 화면을 나눠 쓰는 중인가(사용자 2026-12-20 '제작진행해': 앱 페어로 왼쪽 앱·오른쪽 제미나이). 터치가 주인 기기에서 앱 창이 화면 폭의 75% 미만일 때. PC(마우스)·전체 화면은 아님. */
-const splitView = () => { try { return matchMedia('(pointer: coarse)').matches && screen.width > 0 && innerWidth < screen.width * 0.75; } catch (e) { return false; } };
+/** 화면을 나눠 쓰는 중인가(사용자 2026-12-20 '제작진행해': 앱 페어로 왼쪽 앱·오른쪽 제미나이). 터치가 주인 기기에서 앱 창이 화면 폭의 90% 미만일 때
+ * (23:34 KST '제작진행해': 75%에서 넓혀 좌우로 나누면 비율과 상관없이. 폰 가로의 옆 버튼 막대 몫 5~7%는 넘지 않게 90%). PC(마우스)·전체 화면·위아래 나누기는 아님. */
+const splitView = () => { try { return matchMedia('(pointer: coarse)').matches && screen.width > 0 && innerWidth < screen.width * 0.9; } catch (e) { return false; } };
 async function toGem(title, t, done) {
   const side = splitView(); // 나눠 쓰면 글만 복사(제미나이를 열면 나눈 화면이 바뀔 수 있음)
   try { await navigator.clipboard.writeText(t); }
