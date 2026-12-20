@@ -1384,7 +1384,7 @@ await step('28. 빈칸 문항 문장 메모: 메모 창은 문장마다 칸, 정
   return `${q.no} 문장 ${L.length}줄: 옛 빈칸 메모 ${Lt} → ${li + 1}째 문장, 새 메모 1째 문장, 빈칸·문장 풀기 모두 그 줄 아래`;
 });
 
-await step('29. 넓은 화면(태블릿 가로) 손글씨·타이핑: 판·칸은 오른쪽 칸(문제 45 : 판 55, 아래 막대 위까지 차고 제자리), 정답·메모·외우는 법은 왼쪽, 판이 늘면 판 칸만 넘김, 돌려도 쓴 것 그대로', async () => {
+await step('29. 넓은 화면(태블릿 가로) 손글씨·타이핑: 판·칸은 오른쪽 칸(문제 50 : 판 50, 아래 막대 위까지 차고 제자리), 정답·메모·외우는 법은 왼쪽, 판이 늘면 판 칸만 넘김, 돌려도 쓴 것 그대로', async () => {
   const qH = take(q => q.subs.length === 1 && !q.passage && q.kind !== '공통' && (q.subs[0].answer || []).length >= 5);
   const qT = take(q => q.subs.length === 1 && !q.passage && q.kind !== '공통');
   await pA.setViewport({width: 1280, height: 800});
@@ -1410,7 +1410,7 @@ await step('29. 넓은 화면(태블릿 가로) 손글씨·타이핑: 판·칸�
   });
   // 손글씨: 판은 오른쪽 칸에서 아래 막대 바로 위까지, 아래 막대 칸도 같은 비율
   const L1 = await lay();
-  assert(L1.on && L1.side && !L1.inMain && Math.abs(L1.ratio - 45 / 55) < 0.03 && L1.gap > 20 && L1.cvBottom <= L1.barTop && L1.cvBottom > L1.barTop - 30 && L1.cols === L1.barCols && /판이 넘어가요/.test(L1.note), '판 칸 ' + JSON.stringify(L1));
+  assert(L1.on && L1.side && !L1.inMain && Math.abs(L1.ratio - 1) < 0.03 && L1.gap > 20 && L1.cvBottom <= L1.barTop && L1.cvBottom > L1.barTop - 30 && L1.cols === L1.barCols && /판이 넘어가요/.test(L1.note), '판 칸 ' + JSON.stringify(L1));
   let ov = await overflow(pA); assert(!ov.length, '1280 넘침 ' + ov.join());
   await pen(line(40, 40, 300, 60));
   const H0 = await J(pA, () => document.querySelector('#inkcv').getBoundingClientRect().height);
@@ -1470,7 +1470,7 @@ await step('29. 넓은 화면(태블릿 가로) 손글씨·타이핑: 판·칸�
   await pA.screenshot({path: OUT + '/e29-type-1280-ans.png'});
   await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=recall]');
   await pA.setViewport({width: 412, height: 900});
-  return `${qH.no} 판 칸 ${L1.ratio.toFixed(2)}(45:55), 막대 위 ${Math.round(L1.barTop - L1.cvBottom)}px, 판 칸만 넘김 ${s1.p - s0.p}px, 정답 뒤 판 제자리, 세로·가로 획 3개 그대로, 바깥 톡 → 떠올리기 / 타이핑 칸 ${Math.round(T1.h)}px, 돌려도 글·커서 그대로, 정답 뒤 내 답안 오른쪽`;
+  return `${qH.no} 판 칸 ${L1.ratio.toFixed(2)}(50:50), 막대 위 ${Math.round(L1.barTop - L1.cvBottom)}px, 판 칸만 넘김 ${s1.p - s0.p}px, 정답 뒤 판 제자리, 세로·가로 획 3개 그대로, 바깥 톡 → 떠올리기 / 타이핑 칸 ${Math.round(T1.h)}px, 돌려도 글·커서 그대로, 정답 뒤 내 답안 오른쪽`;
 });
 
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
