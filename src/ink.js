@@ -1,11 +1,12 @@
 /* 손글씨 판(사용자 요청 2026-12-16 23:39, 제작 지시 2026-12-17 00:06·00:13 '손글씨도 같이').
    S펜(PC는 마우스)으로만 쓰고, 손가락으로는 화면을 넘긴다(넓게 닿거나 펜을 쓰는 중이면 손바닥으로 보고 무시). 손가락 쓰기·손글씨 AI 채점은 넣지 않음.
    물음마다 따로, 정답을 열면 빨간 펜. 지우개는 획 단위, 되돌리기, 모두 지우기. S펜 옆 단추(또는 지우개 끝)를 누른 채 그으면 지우개.
-   점은 판 너비 기준(너비 = U)으로 두어 화면을 돌리거나 폴드를 펴도 같은 자리에 다시 그린다. 그 문항을 푸는 동안만 S.card.ink에 남는다. */
+   점은 판 너비 기준(너비 = U)으로 두어 화면을 돌리거나 폴드를 펴도 같은 자리에 다시 그린다. 그 문항을 푸는 동안만 S.card.ink에 남는다.
+   넓은 화면(960 이상)에서는 오른쪽 칸(.wpad)에 놓여 그 칸 아래 끝까지 차고, 늘어나면 그 칸만 넘어간다(2026-12-20). */
 import {S, ACT, $} from './ui.js';
 
 const U = 10000, LINE = 0.055, HMAX = 4, ER = 14; // 너비 단위, 줄 간격(너비 기준), 최대 높이(너비 기준), 지우개 반지름(px)
-let pad = null; // 지금 화면에 붙은 판 {c, si, el, cv, W, H, dpr, col, onChange, ro}
+let pad = null; // 지금 화면에 붙은 판 {c, si, el, cv, W, H, dpr, col, onChange, ro, box(오른쪽 칸 또는 null)}
 let undo = {k: '', st: []}; // 되돌리기(지금 물음만, 저장하지 않음): 바꾸기 전 획 목록
 let cur = null, scr = null, fling = 0, lastPen = 0, penOn = false;
 
@@ -15,12 +16,13 @@ export const inkHas = (c, si = c.si) => !!c?.ink?.[si]?.s?.length;
 /** 다시 풀기: 그 물음의 손글씨를 지운다. */
 export function inkDrop(c, si) { if (c.ink) delete c.ink[si]; if (undo.k === c.key + ':' + si) undo = {k: '', st: []}; }
 
-export function inkHtml(c) {
+/** wide: 넓은 화면 오른쪽 칸에 놓임(손가락은 판 칸만 넘김). */
+export function inkHtml(c, wide) {
   const red = !!c.revealed, er = S.inkTool === 'erase', has = inkHas(c);
   return `<section class="ink${red ? ' red' : ''}" aria-label="손글씨"><div class="inkbar" role="toolbar" aria-label="손글씨 도구">
     <button type="button" data-act="inkPen" class="${er ? '' : 'on'}" aria-pressed="${!er}"><i class="dot"></i>${red ? '빨간 펜' : '펜'}</button><button type="button" data-act="inkErase" class="${er ? 'on' : ''}" aria-pressed="${er}">지우개</button><button type="button" data-act="inkUndo" aria-label="되돌리기">↶ 되돌리기</button><button type="button" data-act="inkClear"${has ? '' : ' disabled'}>모두 지우기</button><button type="button" data-act="inkMemo" class="mm"${has ? '' : ' disabled'}>메모에 붙이기</button></div>
     <div class="inkpad" id="inkpad"><canvas id="inkcv" aria-label="손글씨 판"></canvas><i class="ink-k"></i><i class="ink-r"></i><i class="ink-l"></i></div>
-    <p class="inkn"${has ? ' hidden' : ''}>${red ? '빨간 펜으로 틀린 곳을 긋거나 고쳐 쓰세요.' : 'S펜으로 쓰세요. 손가락으로는 화면이 넘어가요.'}</p></section>`;
+    <p class="inkn"${has ? ' hidden' : ''}>${red ? '빨간 펜으로 틀린 곳을 긋거나 고쳐 쓰세요.' : wide ? 'S펜으로 쓰세요. 손가락으로는 판이 넘어가요.' : 'S펜으로 쓰세요. 손가락으로는 화면이 넘어가요.'}</p></section>`;
 }
 
 /** renderCard 뒤에 부른다: 판 크기를 맞추고 그려 둔 획을 다시 그린다. onChange는 획이 바뀔 때(세션 저장). */
@@ -28,10 +30,11 @@ export function mountInk(c, onChange) {
   inkUnmount();
   const el = $('#inkpad'), cv = $('#inkcv'); if (!el || !cv) return;
   const k = c.key + ':' + c.si; if (undo.k !== k) undo = {k, st: []};
-  pad = {c, si: c.si, el, cv, W: 0, H: 0, dpr: 1, col: null, onChange, ro: null};
+  pad = {c, si: c.si, el, cv, W: 0, H: 0, dpr: 1, col: null, onChange, ro: null, box: el.closest('.wpad')};
   size(); sync();
-  pad.ro = new ResizeObserver(() => { if (pad && pad.el === el && el.isConnected && Math.abs(el.clientWidth - pad.W) >= 1) size(); });
-  pad.ro.observe(el);
+  // 너비가 바뀌거나(회전·폴드) 오른쪽 칸이 판보다 커지면(아래 막대가 바뀜) 다시 맞춘다
+  pad.ro = new ResizeObserver(() => { if (pad && pad.el === el && el.isConnected && (Math.abs(el.clientWidth - pad.W) >= 1 || fillMin() > pad.H + 1)) size(); });
+  pad.ro.observe(el); if (pad.box) pad.ro.observe(pad.box);
   cv.addEventListener('pointerdown', down);
   cv.addEventListener('pointermove', move);
   cv.addEventListener('pointerup', up);
@@ -40,9 +43,16 @@ export function mountInk(c, onChange) {
 }
 export function inkUnmount() { pad?.ro?.disconnect(); pad = null; cur = null; scr = null; stopFling(); }
 
+/** 오른쪽 칸(넓은 화면)이면 판이 그 칸 아래 끝까지 차는 높이(px), 아니면 0. */
+function fillMin() {
+  const b = pad?.box; if (!b) return 0;
+  const br = b.getBoundingClientRect(), cr = pad.cv.getBoundingClientRect();
+  return Math.max(0, Math.floor(b.clientHeight - (cr.top - br.top + b.scrollTop) - 2));
+}
 function size() {
   const {el, cv, c, si} = pad, ink = inkOf(c, si), W = el.clientWidth || 300;
   if (!ink.h) ink.h = Math.max(0.5, 260 / W);
+  const fm = fillMin(); if (fm > ink.h * W + 1) ink.h = Math.min(HMAX, fm / W); // 오른쪽 칸: 아래 막대 위까지 채움
   const H = Math.round(ink.h * W), dpr = Math.min(3, window.devicePixelRatio || 1);
   Object.assign(pad, {W, H, dpr});
   cv.style.height = H + 'px'; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
@@ -160,27 +170,27 @@ function sync() {
   const n = q('.inkn'); if (n) n.hidden = has;
 }
 
-/* 손가락: 판 위에서도 화면을 넘긴다(판은 touch-action:none이라 직접 넘김, 놓으면 조금 더 미끄러짐). */
+/* 손가락: 판 위에서도 화면을 넘긴다(판은 touch-action:none이라 직접 넘김, 놓으면 조금 더 미끄러짐). 오른쪽 칸이면 그 칸만 넘긴다. */
 function touchDown(e) {
   if (penOn || performance.now() - lastPen < 700) return; // 펜을 쓰는 중이거나 막 뗌: 손바닥
   if ((e.width || 0) > 36 || (e.height || 0) > 36) return; // 넓게 닿음: 손바닥
   if (scr) return; // 두 번째 손가락
   stopFling();
-  scr = {id: e.pointerId, y0: e.clientY, s0: window.scrollY, ly: e.clientY, lt: e.timeStamp, v: 0};
+  scr = {id: e.pointerId, el: pad.box, y0: e.clientY, s0: pad.box ? pad.box.scrollTop : window.scrollY, ly: e.clientY, lt: e.timeStamp, v: 0};
   try { pad.cv.setPointerCapture(e.pointerId); } catch (err) { /* 이미 뗌 */ }
 }
 function touchMove(e) {
   if (!scr || e.pointerId !== scr.id) return;
   if (penOn) { scr = null; return; }
-  window.scrollTo(0, scr.s0 - (e.clientY - scr.y0));
+  const y = scr.s0 - (e.clientY - scr.y0); if (scr.el) scr.el.scrollTop = y; else window.scrollTo(0, y);
   const dt = e.timeStamp - scr.lt;
   if (dt > 0) { scr.v = 0.8 * ((e.clientY - scr.ly) / dt) + 0.2 * scr.v; scr.ly = e.clientY; scr.lt = e.timeStamp; }
 }
 function touchUp(e) {
   if (!scr || e.pointerId !== scr.id) return;
-  let v = -scr.v, t = performance.now(); scr = null;
+  let v = -scr.v, t = performance.now(); const el = scr.el; scr = null;
   if (Math.abs(v) < 0.1) return;
-  const step = now => { const dt = Math.min(32, now - t); t = now; window.scrollBy(0, v * dt); v *= Math.pow(0.95, dt / 16); if (Math.abs(v) > 0.03) fling = requestAnimationFrame(step); else fling = 0; };
+  const step = now => { const dt = Math.min(32, now - t); t = now; if (el) el.scrollTop += v * dt; else window.scrollBy(0, v * dt); v *= Math.pow(0.95, dt / 16); if (Math.abs(v) > 0.03) fling = requestAnimationFrame(step); else fling = 0; };
   fling = requestAnimationFrame(step);
 }
 function stopFling() { if (fling) cancelAnimationFrame(fling); fling = 0; }

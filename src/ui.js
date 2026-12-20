@@ -79,6 +79,7 @@ export function tabsHtml(on) {
 }
 export function showTabs(on) {
   const el = document.getElementById('tabs');
+  document.body.classList.remove('wpad-on'); // 오른쪽 판 칸 배치는 카드에서만(renderCard가 다시 켬)
   if (on === null) { el.hidden = true; document.body.classList.add('notabs'); return; }
   el.innerHTML = tabsHtml(on); el.hidden = false; document.body.classList.remove('notabs');
 }

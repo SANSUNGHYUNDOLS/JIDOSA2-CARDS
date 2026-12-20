@@ -7,6 +7,12 @@ import {buildPrompt, gradeAiAuto, aiErrText} from './ai.js';
 import {shrink, fillPics, openViewer, PICS_PER_NOTE} from './pic.js';
 import {inkHtml, mountInk, inkUnmount, inkDrop, inkBlob} from './ink.js';
 
+/** 넓은 화면(태블릿 가로·PC, 두 칸). 손글씨 판·타이핑 칸을 오른쪽 칸에 둔다(renderCard). */
+const WIDE = matchMedia('(min-width:960px)');
+/** 아래 막대 높이를 CSS --barh로(오른쪽 판 칸이 막대 위에서 끝나게). 막대를 다시 그릴 때와 크기가 바뀔 때. */
+const setBarH = () => { const b = bar(); document.documentElement.style.setProperty('--barh', (b && !b.hidden ? Math.ceil(b.getBoundingClientRect().height) : 0) + 'px'); };
+if (bar() && 'ResizeObserver' in window) new ResizeObserver(setBarH).observe(bar());
+
 const today = () => C.dayOf(now(), S.set.dayStart);
 /** 풀이 방식(기기마다 기억): 떠올리기 · 손글씨(S펜, 2026-12-17) · 타이핑. */
 export const SOLVES = [['recall', '떠올리기'], ['hand', '손글씨'], ['type', '타이핑']];
@@ -210,6 +216,12 @@ export function renderCard() {
   if (!c || !q || !S.sess) { renderNoCard(); return; }
   S.view = 'card'; showTabs(null);
   const m = C.subModel(q, c.si, c.mode), rec = st.recs[c.key], n0 = st.notes[c.key], note = n0 && {items: n0.items, kw: C.noteSub(n0, c.si).kw}, pg = progress();
+  // 넓은 화면에서 손글씨 판·타이핑 칸은 오른쪽 칸에(사용자 2026-12-20 14:55 KST 질문, 15:04 '타이핑칸도 동일하게. 제작진행해').
+  // 왼쪽은 문제·정답과 그 아래 메모 칸·외우는 법 등, 오른쪽 판·칸은 왼쪽을 넘겨도 제자리. 타이핑은 정답 뒤 내 답안이 그 자리에.
+  const hand = S.solve === 'hand', wr = c.writing && !c.revealed, mine = c.revealed ? myAnsHtml(c) + pastHtml(c) : '';
+  const right = c.writing && c.revealed ? mine : '', wp = WIDE.matches && (hand || wr || !!right);
+  const pen = (wr ? writeHtml(c) : '') + (hand ? inkHtml(c, wp) : ''), side = memoBox(c, q) + (c.revealed ? moreHtml(c, q) : '');
+  document.body.classList.toggle('wpad-on', wp);
   app().innerHTML = `
   <header class="band top"><div class="wrap wide2"><button class="ghost" data-act="go" data-to="today" aria-label="오늘 화면으로">←<span class="lbl"> 나가기</span></button>
     <div class="prog" aria-hidden="true"><span style="width:${pg.pct}%"></span></div><small>${esc(c.back != null ? '앞 문항' : pg.txt)}</small>
@@ -226,16 +238,23 @@ export function renderCard() {
     ${C.isSen(q, c.mode) ? `<p class="sent"><b>주제</b>${esc(q.topic || '')}<small>지문 없이 줄마다 문장으로 써 보세요.</small></p>` : q.passage ? passageHtml(c, q) : ''}
     ${q.subs.length > 1 ? stepHtml(c, q, m) : ''}
     ${c.hint ? hintHtml(c, q, m) : ''}
-    ${c.writing && !c.revealed ? writeHtml(c) : ''}
-    ${S.solve === 'hand' ? inkHtml(c) : ''}
-    ${c.revealed ? myAnsHtml(c) + pastHtml(c) + ansHtml(c, q, m, note) : ''}
-  </main><aside class="side">${memoBox(c, q)}${c.revealed ? moreHtml(c, q) : ''}</aside></div></div>`;
+    ${wp ? '' : pen}
+    ${c.revealed ? (wp && right ? '' : mine) + ansHtml(c, q, m, note) : ''}
+    ${wp ? side : ''}
+  </main><aside class="side${wp ? ' wpad' : ''}">${wp ? pen + right : side}</aside></div></div>`;
   fillPics(app());
   renderBar();
-  if (S.solve === 'hand') mountInk(c, saveSess); else inkUnmount();
+  if (hand) mountInk(c, saveSess); else inkUnmount();
   if (c.focusTa) { c.focusTa = false; if (c.writing && !c.revealed) $('#ta')?.focus({preventScroll: true}); } // 타이핑이면 카드를 열 때 입력 칸에
   saveSess();
 }
+/** 넓은 화면 경계(960)를 넘나들면(태블릿 회전 등) 판·칸 자리가 바뀌므로 카드를 다시 그린다(쓴 글·커서 그대로). */
+WIDE.addEventListener('change', () => {
+  if (S.view !== 'card' || !S.card || !S.sess) return;
+  const a = document.activeElement, sel = a?.id === 'ta' ? [a.selectionStart, a.selectionEnd] : null;
+  keepText(); renderCard();
+  const t = sel && $('#ta'); if (t) { t.focus({preventScroll: true}); try { t.setSelectionRange(sel[0], sel[1]); } catch (e) { /* 고를 수 없음 */ } }
+});
 export function renderBar() {
   const c = S.card, q = qOf(c.key), last = c.si === q.subs.length - 1, b = bar();
   b.hidden = false;
@@ -259,6 +278,7 @@ export function renderBar() {
       ? `<div class="wrap wide2"><div>${head}<div class="bb">${bk ? '<button data-act="backKeep" class="sec">그대로 두기</button><button data-act="drillNext" class="pri wide">다시 기록</button>' : `<button data-act="drillNext" class="pri wide">다음 · 시간은 ${d.rounds}회차에서 골라요</button>`}</div></div></div>`
       : `<div class="wrap wide2"><div>${head}<div class="tb" role="group" aria-label="다시 볼 때">${PICKS.map((p, i) => { const l = C.pickLabel(pmin(p)), was = bk && bk.p === pmin(p); return `<button class="tbtn b-${C.bucketOf(pmin(p))}${p.day ? ' day' : ''}${was ? ' was' : ''}" data-act="pick" data-i="${i}" aria-label="${l} 뒤에 다시 보기(키 ${i + 1})${was ? ', 처음 고른 것' : ''}">${l}</button>`; }).join('')}<button class="tbtn tmore" data-act="moreSheet">더보기</button></div></div></div>`;
   }
+  setBarH();
 }
 function renderNoCard() {
   S.view = 'card'; showTabs('card'); bar().hidden = true;
@@ -343,7 +363,7 @@ export function reveal() {
     c.marks[c.si] = auto.filter(m => !(m[0] in keep)).concat(Object.entries(keep).filter(([, v]) => v).map(([s, v]) => { const w = C.splitWords(t).find(x => x.s === +s); return [+s, w ? w.e : +s, v]; })).sort((a, b) => a[0] - b[0]);
   }
   renderCard();
-  if (!q.passage) $('#ans')?.scrollIntoView({block: S.solve === 'hand' ? 'nearest' : 'start'}); // 손글씨는 쓴 판이 보이게 조금만
+  if (!q.passage) $('#ans')?.scrollIntoView({block: S.solve === 'hand' || document.body.classList.contains('wpad-on') ? 'nearest' : 'start'}); // 손글씨는 쓴 판이 보이게 조금만, 오른쪽 판 칸이면 문제가 보이게
 }
 export function nextSub() {
   const c = S.card, q = qOf(c.key), m = C.subModel(q, c.si, c.mode);

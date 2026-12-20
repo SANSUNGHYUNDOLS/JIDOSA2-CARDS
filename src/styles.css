@@ -261,6 +261,15 @@ body:has(#upd:not([hidden])) #net{top:calc(96px + var(--fsadd))} /* 새 판 띠�
   .side .more{margin-top:0}
   #bar .wrap.wide2{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,.78fr);gap:32px}
   #tabs .wrap{max-width:760px}
+  /* 손글씨 판·타이핑 칸을 오른쪽 칸에(2026-12-20): 문제 45 : 판 55(아래 막대·메모 창도 같은 칸), 판 칸은 머리 아래부터 아래 막대 위까지, 넘치면 그 칸만 넘어감 */
+  body.wpad-on .cols,body.wpad-on #bar .wrap.wide2,body.wpad-on #sheet .shcol{grid-template-columns:minmax(0,45fr) minmax(320px,55fr)}
+  .side.wpad{display:flex;flex-direction:column;height:calc(100vh - 74px - var(--barh,96px));height:calc(100dvh - 74px - var(--barh,96px));max-height:none;padding-bottom:0;overscroll-behavior:contain}
+  .side.wpad>*{flex:none}
+  .side.wpad .ink{position:relative;margin:0}
+  .side.wpad .inkn{position:absolute;left:0;right:0;top:60px;margin:0;text-align:center;pointer-events:none}
+  .side.wpad .write{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;margin:0}
+  .side.wpad .write textarea{flex:1 1 auto;min-height:160px;resize:none}
+  .side.wpad .my{margin-top:0}
 }
 @media (max-width:359px){.today b{font-size:1.375rem}.dd b{font-size:2.5rem}}
 /* 내 메모 보기·그림(2026-12-14) */

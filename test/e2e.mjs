@@ -1376,6 +1376,95 @@ await step('28. 빈칸 문항 문장 메모: 메모 창은 문장마다 칸, 정
   return `${q.no} 문장 ${L.length}줄: 옛 빈칸 메모 ${Lt} → ${li + 1}째 문장, 새 메모 1째 문장, 빈칸·문장 풀기 모두 그 줄 아래`;
 });
 
+await step('29. 넓은 화면(태블릿 가로) 손글씨·타이핑: 판·칸은 오른쪽 칸(문제 45 : 판 55, 아래 막대 위까지 차고 제자리), 정답·메모·외우는 법은 왼쪽, 판이 늘면 판 칸만 넘김, 돌려도 쓴 것 그대로', async () => {
+  const qH = take(q => q.subs.length === 1 && !q.passage && q.kind !== '공통' && (q.subs[0].answer || []).length >= 5);
+  const qT = take(q => q.subs.length === 1 && !q.passage && q.kind !== '공통');
+  await pA.setViewport({width: 1280, height: 800});
+  await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=hand]');
+  await open(pA, qH.key); await pA.waitForSelector('.side.wpad #inkcv');
+  const cdp = await pA.target().createCDPSession();
+  const line = (x0, y0, x1, y1, n = 8) => Array.from({length: n + 1}, (_, i) => [x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]);
+  const pen = async pts => { const b = await (await pA.$('#inkcv')).boundingBox(), P = pts.map(([x, y]) => [b.x + x, b.y + y]);
+    await cdp.send('Input.dispatchMouseEvent', {type: 'mousePressed', x: P[0][0], y: P[0][1], button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: 0.5});
+    for (const [x, y] of P.slice(1)) await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x, y, button: 'left', buttons: 1, pointerType: 'pen', force: 0.6});
+    const l = P[P.length - 1]; await cdp.send('Input.dispatchMouseEvent', {type: 'mouseReleased', x: l[0], y: l[1], button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen'}); await sleep(60); };
+  const touch = async (x, y0, y1 = y0) => { const tp = y => [{x, y, radiusX: 4, radiusY: 4, force: 0.5, id: 1}];
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: tp(y0)});
+    for (let i = 1; y1 !== y0 && i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: tp(y0 + (y1 - y0) * i / 6)});
+    await sleep(40); await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); await sleep(400); };
+  const strokes = () => J(pA, () => (window.__jd.S.card.ink?.[window.__jd.S.card.si]?.s || []).map(s => s.c + s.p.length));
+  const lay = () => J(pA, () => {
+    const r = s => document.querySelector(s)?.getBoundingClientRect(), main = r('.mainc'), side = r('.side'), cv = r('#inkcv'), bar = r('#bar');
+    return {on: document.body.classList.contains('wpad-on'), side: !!document.querySelector('.side.wpad #inkpad'), inMain: !!document.querySelector('.mainc #inkpad'),
+      ratio: main.width / side.width, gap: (cv?.left ?? 0) - main.right, cvBottom: cv?.bottom, barTop: bar.top,
+      cols: getComputedStyle(document.querySelector('.cols')).gridTemplateColumns, barCols: getComputedStyle(document.querySelector('#bar .wrap.wide2')).gridTemplateColumns,
+      note: document.querySelector('.side .inkn')?.textContent || ''};
+  });
+  // 손글씨: 판은 오른쪽 칸에서 아래 막대 바로 위까지, 아래 막대 칸도 같은 비율
+  const L1 = await lay();
+  assert(L1.on && L1.side && !L1.inMain && Math.abs(L1.ratio - 45 / 55) < 0.03 && L1.gap > 20 && L1.cvBottom <= L1.barTop && L1.cvBottom > L1.barTop - 30 && L1.cols === L1.barCols && /판이 넘어가요/.test(L1.note), '판 칸 ' + JSON.stringify(L1));
+  let ov = await overflow(pA); assert(!ov.length, '1280 넘침 ' + ov.join());
+  await pen(line(40, 40, 300, 60));
+  const H0 = await J(pA, () => document.querySelector('#inkcv').getBoundingClientRect().height);
+  await pen(line(40, H0 - 24, 320, H0 - 18)); // 아래 끝 가까이: 판이 늘어나 판 칸이 넘침
+  const g = await J(pA, () => { const w = document.querySelector('.side.wpad'); return {sh: w.scrollHeight, ch: w.clientHeight, n: (window.__jd.S.card.ink[window.__jd.S.card.si].s || []).length}; });
+  assert(g.n === 2 && g.sh > g.ch + 50, '판 늘어남 ' + JSON.stringify(g));
+  await pA.screenshot({path: OUT + '/e29-hand-1280.png'});
+  // 손가락으로 판을 끌면 판 칸만 넘어가고 왼쪽(창)은 그대로
+  await sleep(800);
+  const pr = await J(pA, () => { const r = document.querySelector('.side.wpad').getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height * 0.75, h: r.height}; });
+  const s0 = await J(pA, () => ({w: window.scrollY, p: document.querySelector('.side.wpad').scrollTop}));
+  await touch(pr.x, pr.y, pr.y - 220);
+  const s1 = await J(pA, () => ({w: window.scrollY, p: document.querySelector('.side.wpad').scrollTop}));
+  assert(s1.p > s0.p + 60 && s1.w === s0.w && (await strokes()).length === 2, '판 칸 넘김 ' + JSON.stringify({s0, s1}));
+  // 정답: 왼쪽에 정답·외우는 법, 오른쪽 판은 빨간 펜
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.mainc .ans .it');
+  const L2 = await J(pA, () => ({ans: !!document.querySelector('.mainc .ans'), more: !!document.querySelector('.mainc .more'), sideMore: !!document.querySelector('.side .more'), red: !!document.querySelector('.side.wpad .ink.red'), on: document.body.classList.contains('wpad-on')}));
+  assert(L2.ans && L2.more && !L2.sideMore && L2.red && L2.on, '정답 뒤 배치 ' + JSON.stringify(L2));
+  await J(pA, () => { document.querySelector('.side.wpad').scrollTop = 0; }); await sleep(100);
+  await pen(line(60, 90, 260, 100));
+  const st3 = await strokes(); assert(st3.length === 3 && st3[2][0] === 'r', '빨간 펜 ' + JSON.stringify(st3));
+  // 왼쪽을 넘겨도 판 칸은 제자리
+  const k0 = await J(pA, () => ({pad: document.querySelector('.side.wpad').getBoundingClientRect().top, stem: document.querySelector('.stem').getBoundingClientRect().top, max: document.documentElement.scrollHeight - innerHeight}));
+  assert(k0.max > 150, '왼쪽이 짧음 ' + JSON.stringify(k0));
+  await J(pA, m => window.scrollTo(0, Math.min(400, m)), k0.max); await sleep(150);
+  const k1 = await J(pA, () => ({pad: document.querySelector('.side.wpad').getBoundingClientRect().top, stem: document.querySelector('.stem').getBoundingClientRect().top}));
+  assert(Math.abs(k1.pad - k0.pad) < 6 && k1.stem < k0.stem - 120, '판 칸 제자리 ' + JSON.stringify({k0, k1}));
+  await pA.screenshot({path: OUT + '/e29-hand-1280-ans.png'});
+  // 세로로 돌리면 판은 문제 아래(한 칸), 다시 가로면 오른쪽, 쓴 것은 그대로
+  await pA.setViewport({width: 800, height: 1280});
+  await waitFor(pA, () => !document.body.classList.contains('wpad-on') && document.querySelector('.mainc #inkpad') && document.querySelector('.side .more'));
+  assert(JSON.stringify(await strokes()) === JSON.stringify(st3), '세로 획 ' + JSON.stringify(await strokes()));
+  await pA.screenshot({path: OUT + '/e29-hand-800.png'});
+  await pA.setViewport({width: 1280, height: 800});
+  await waitFor(pA, () => document.body.classList.contains('wpad-on') && document.querySelector('.side.wpad #inkpad'));
+  assert(JSON.stringify(await strokes()) === JSON.stringify(st3), '다시 가로 획 ' + JSON.stringify(await strokes()));
+  // 왼쪽 문제 글을 톡: 떠올리기로 바뀌고 보통 배치(오른쪽은 메모·외우는 법)
+  await J(pA, () => window.scrollTo(0, 0)); await sleep(1100);
+  const sb = await (await pA.$('.stem')).boundingBox(); await touch(sb.x + sb.width / 2, sb.y + Math.min(sb.height / 2, 14));
+  await waitFor(pA, () => window.__jd.S.solve === 'recall' && !document.body.classList.contains('wpad-on') && document.querySelector('.side .more'));
+  // 타이핑: 칸이 오른쪽 칸을 채우고, 돌려도 쓴 글·커서 그대로, 정답 뒤에는 내 답안이 그 자리에
+  await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=type]');
+  await open(pA, qT.key); await pA.waitForSelector('.side.wpad #ta');
+  const T1 = await J(pA, () => { const ta = document.querySelector('#ta').getBoundingClientRect(), bar = document.querySelector('#bar').getBoundingClientRect(); return {h: ta.height, bottom: ta.bottom, barTop: bar.top, left: ta.left, mainR: document.querySelector('.mainc').getBoundingClientRect().right}; });
+  assert(T1.h > 300 && T1.bottom <= T1.barTop && T1.left > T1.mainR, '타이핑 칸 ' + JSON.stringify(T1));
+  await pA.type('#ta', '가로 타이핑 답 123');
+  for (const [w, h, where] of [[800, 1280, '.mainc #ta'], [1280, 800, '.side.wpad #ta']]) {
+    await pA.setViewport({width: w, height: h}); await pA.waitForSelector(where);
+    const v = await J(pA, () => ({v: document.querySelector('#ta').value, f: document.activeElement?.id, s: document.querySelector('#ta').selectionStart}));
+    assert(v.v === '가로 타이핑 답 123' && v.f === 'ta' && v.s === v.v.length, w + 'px 타이핑 ' + JSON.stringify(v));
+  }
+  await pA.screenshot({path: OUT + '/e29-type-1280.png'});
+  ov = await overflow(pA); assert(!ov.length, '타이핑 넘침 ' + ov.join());
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.mainc .ans .it');
+  const T2 = await J(pA, () => ({my: document.querySelector('.side.wpad .my .mytx')?.textContent, mainMy: !!document.querySelector('.mainc .my'), more: !!document.querySelector('.mainc .more'), on: document.body.classList.contains('wpad-on')}));
+  assert(T2.my === '가로 타이핑 답 123' && !T2.mainMy && T2.more && T2.on, '타이핑 정답 뒤 ' + JSON.stringify(T2));
+  await pA.screenshot({path: OUT + '/e29-type-1280-ans.png'});
+  await go(pA, '#today'); await press(pA, '[data-act=solve][data-v=recall]');
+  await pA.setViewport({width: 412, height: 900});
+  return `${qH.no} 판 칸 ${L1.ratio.toFixed(2)}(45:55), 막대 위 ${Math.round(L1.barTop - L1.cvBottom)}px, 판 칸만 넘김 ${s1.p - s0.p}px, 정답 뒤 판 제자리, 세로·가로 획 3개 그대로, 바깥 톡 → 떠올리기 / 타이핑 칸 ${Math.round(T1.h)}px, 돌려도 글·커서 그대로, 정답 뒤 내 답안 오른쪽`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();

@@ -1,12 +1,13 @@
 /* 손글씨 판·타이핑 칸 바깥을 톡 누르면 떠올리기로(사용자 요청 2026-12-17 01:20·01:25, 제작 지시 01:34).
    위쪽 '떠올리기' 탭을 누른 것과 같다: 다음 문항도 떠올리기로 열리고, 쓴 글씨·친 글은 그 물음에 남아 탭을 다시 누르면 보인다.
    손가락·S펜으로 짧게 누른 것만 센다(PC 마우스는 그대로). 단추·입력 칸·위 머리·아래 막대·창, 판(24px)·입력 칸(12px) 둘레는 뺀다.
+   넓은 화면에서 판·칸이 오른쪽 칸(.wpad)에 있으면 그 칸 전체가 안쪽(2026-12-20).
    손바닥 거르기: 펜으로 쓰거나 펜이 떠 있던 뒤 PEN_GAP ms 안의 손가락, 넓게 닿은 손, 두 손가락, 끌기(화면 넘기기)·길게 누르기. */
 import {S, ACT, $, toast} from './ui.js';
 
 const MOVE = 10, HOLD = 500, WIDE = 36, PEN_GAP = 1000;
 /** 누르면 안 바뀌는 것(단추·입력·고르는 줄). */
-const KEEP = '.ink, .write, .solve, .seg, button, a, input, textarea, select, label, summary, [data-act], [data-chg], [contenteditable], [role=button], [tabindex]';
+const KEEP = '.wpad, .ink, .write, .solve, .seg, button, a, input, textarea, select, label, summary, [data-act], [data-chg], [contenteditable], [role=button], [tabindex]';
 let g = null, tap = null, lastPen = -1e9;
 const downs = new Set(); // 지금 닿아 있는 손가락
 const now = () => performance.now();
