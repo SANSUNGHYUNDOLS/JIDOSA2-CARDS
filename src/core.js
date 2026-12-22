@@ -385,6 +385,14 @@ export function ubPlace(q, ub) {
   lines.forEach(a => { a.sort((x, y) => x.s - y.s); a.forEach(x => { x.no = ++c; no[x.i] = c; }); });
   return {lines, miss, no};
 }
+/** 내 빈칸을 문장(줄)마다 모은다: [{k, items: [{i, no, t}]}], 줄 순서·줄 안은 번호 순, 못 찾은 것은 맨 끝 k = -1(no 0).
+ *  메모 창 목록과 보기 화면을 문장마다 한 줄로 줄여 보이는 데 씀(사용자 2026-12-22 '좋아 진행해'). */
+export function ubGroups(q, ub) {
+  const U = ub || [], P = ubPlace(q, U), out = [];
+  P.lines.forEach((a, k) => { if (a.length) out.push({k, items: a.map(x => ({i: x.i, no: x.no, t: U[x.i].t}))}); });
+  if (P.miss.length) out.push({k: -1, items: P.miss.map(i => ({i, no: 0, t: U[i]?.t ?? ''}))});
+  return out;
+}
 /** 채운 줄 k의 자리 [s, e)를 내 빈칸으로 더한 새 목록 {ub}, 안 되면 {err}. 앞뒤 빈칸은 뗀다. */
 export function ubAdd(q, ub, k, s, e) {
   const x = senLines(q)[k];

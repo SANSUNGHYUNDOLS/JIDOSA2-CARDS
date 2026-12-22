@@ -118,9 +118,19 @@ u.ubf{text-decoration:underline 2px var(--com);text-underline-offset:3px;text-de
 #ubbar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #ubbar .ube{padding:6px 8px 6px 0;color:var(--mute)}
 #ubbar button{flex:none}
-.ubs{border-top:1px solid var(--line);margin-top:8px}
-.ubs .ubi{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:.875rem}.ubs .ubi span{flex:1}.ubs .ubi b{color:var(--com);margin-right:2px}
-.ubv .itx b{color:var(--com);margin-right:4px}
+.ubs{border-top:1px solid var(--line);margin-top:14px;padding-top:2px}
+.ubt{display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px;width:100%;min-height:48px;margin:2px 0;padding:6px 2px;background:none;border:0;border-radius:10px;color:var(--ink);font-size:.9375rem;text-align:left;cursor:pointer}
+.ubt b{font-weight:700}.ubt .ubx{font-size:.8125rem;color:var(--mute)}
+.ubt .ubm{margin-left:auto;font-size:.875rem;font-weight:700;color:var(--com);white-space:nowrap}.ubt .ubm::after{content:' ▾'}.ubt[aria-expanded=true] .ubm::after{content:' ▴'}
+.ubg{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:start;margin:8px 0}
+.ubk{font-size:.8125rem;color:var(--mute);white-space:nowrap;line-height:36px}
+.ubcs{display:flex;flex-wrap:wrap;gap:6px}
+.ubc{display:inline-flex;align-items:center;max-width:100%;min-height:36px;border:1px solid var(--line);border-radius:18px;padding:0 0 0 11px;font-size:.875rem;line-height:1.3}
+.ubc b{color:var(--com);margin-right:3px;font-weight:700}.ubc>span{overflow-wrap:anywhere}
+.ubc button{flex:none;width:36px;height:36px;margin:0;padding:0;border:0;border-radius:50%;background:none;color:var(--mute);font-size:.9375rem;cursor:pointer}
+.ubc button:hover{color:var(--ink);background:var(--panel)}
+.ubv .ubl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;margin:6px 0}.ubv .ubl .ubk{line-height:inherit}
+.ubv .ubl b{color:var(--com);margin-right:2px}
 .step{border-left:4px solid var(--com);padding:2px 0 2px 12px;margin:4px 0 14px}
 .sl{margin:0;font-weight:800;color:var(--com)}.sl small{color:var(--mute);font-weight:500;margin-left:6px}
 .sq{margin:4px 0 0;font-size:1.125rem;font-weight:600;line-height:1.5}

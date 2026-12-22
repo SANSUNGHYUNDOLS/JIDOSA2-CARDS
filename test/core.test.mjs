@@ -590,6 +590,24 @@ test('내 빈칸(2026-12-20): 고른 문구를 내 빈칸으로, 원래 빈칸·
   assert.equal(C.ubNum(1) + C.ubNum(20) + C.ubNum(21), '①⑳(21)');
 });
 
+test('내 빈칸 문장마다 모으기(2026-12-22): 줄 순서, 줄 안은 번호 순, 못 찾은 것은 맨 끝', () => {
+  const ok = x => x.parts.length >= 2 && !x.parts[0][1] && /^\S{2,}\s+\S{2,}\s/.test(x.parts[0][0]);
+  const qb = QS.find(q => C.isBlank(q) && C.senLines(q).filter(ok).length >= 2);
+  assert.ok(qb, '알맞은 빈칸 문항 없음');
+  const L = C.senLines(qb), [k1, k2] = L.map((x, j) => ok(x) ? j : -1).filter(j => j >= 0);
+  const w = j => { const m = /^(\S{2,})\s+(\S{2,})/.exec(L[j].t); return [[0, m[1].length], [m[0].length - m[2].length, m[0].length]]; };
+  let ub = [];
+  for (const [j, [s, e]] of [[k2, w(k2)[1]], [k1, w(k1)[1]], [k1, w(k1)[0]]]) { const r = C.ubAdd(qb, ub, j, s, e); assert.ok(r.ub, JSON.stringify(r)); ub = r.ub; }
+  ub = [...ub, {k: k1, t: '이 지문에는 없는 문구입니다', n: 0}];
+  const G = C.ubGroups(qb, ub);
+  assert.deepEqual(G.map(g => g.k), [k1, k2, -1]);
+  assert.deepEqual(G[0].items.map(x => [x.i, x.no]), [[2, 1], [1, 2]]);
+  assert.deepEqual(G[1].items.map(x => [x.i, x.no]), [[0, 3]]);
+  assert.deepEqual(G[2].items, [{i: 3, no: 0, t: '이 지문에는 없는 문구입니다'}]);
+  assert.equal(G[0].items[0].t, L[k1].t.slice(...w(k1)[0]));
+  assert.deepEqual(C.ubGroups(qb, []), []);
+});
+
 test('빈칸 문항 문장 메모(2026-12-18): 줄마다 항목, 옛 빈칸 메모는 그 글자가 처음 나오는 줄에 이어 붙임', () => {
   const B = QS.filter(C.isBlank);
   assert.equal(B.length, 60);

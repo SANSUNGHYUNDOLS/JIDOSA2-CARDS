@@ -1493,7 +1493,7 @@ await step('29. 넓은 화면(태블릿 가로) 손글씨·타이핑: 판·칸�
   return `${qH.no} 판 칸 ${L1.ratio.toFixed(2)}(50:50), 막대 위 ${Math.round(L1.barTop - L1.cvBottom)}px, 판 칸만 넘김 ${s1.p - s0.p}px, 정답 뒤 판 제자리, 세로·가로 획 3개 그대로, 바깥 톡 → 떠올리기 / 타이핑 칸 ${Math.round(T1.h)}px, 돌려도 글·커서 그대로, 정답 뒤 내 답안 오른쪽`;
 });
 
-await step('30. 내 빈칸: 빈칸 문항 지문에서 문구를 고르면 아래에 빈칸으로 만들기, ① 칸은 누를 때마다 답·빈칸, 원래 빈칸에 걸치거나 두 문장에 걸치면 안 됨, 정답 뒤 밑줄·문장으로 풀기 줄도, 메모 수정에서 ✕·저장으로 지움', async () => {
+await step('30. 내 빈칸: 빈칸 문항 지문에서 문구를 고르면 아래에 빈칸으로 만들기, ① 칸은 누를 때마다 답·빈칸, 원래 빈칸에 걸치거나 두 문장에 걸치면 안 됨, 정답 뒤 밑줄·문장으로 풀기 줄도, 메모 수정 화면에선 메모 칸들 아래 한 줄로 접힘·펼치면 문장마다 칩·✕·저장으로 지움, 보기 화면은 문장마다 한 줄, 정답 뒤 지문에서 골라 바로 지우기', async () => {
   const qU = take(q => q.qtype === '단답형(빈칸)' && q.passage.length >= 2 && q.passage.some(l => /^○\s*\S{3,}\s/.test(l)) && q.passage.some(l => /\S\s*\(\s*[ㄱ-ㅎ]\s*\)\s*\S/.test(l)));
   await open(pA, qU.key); await pA.waitForSelector('.psg p[data-k] > span[data-o]');
   const setSel = (a, ao, b, bo) => J(pA, ([a, ao, b, bo]) => { const r = document.createRange(), g = getSelection(); r.setStart(a, ao); r.setEnd(b, bo); g.removeAllRanges(); g.addRange(r); }, [a, ao, b, bo]);
@@ -1532,17 +1532,55 @@ await step('30. 내 빈칸: 빈칸 문항 지문에서 문구를 고르면 아�
   await tap(pA, '[data-act=bmode][data-v="문장"]'); await waitFor(pA, () => window.__jd.S.card.mode === '문장' && document.querySelector('.ans .it'));
   const us = await J(pA, () => [...document.querySelectorAll('.ans .it u.ubf')].map(u => u.textContent));
   assert(uf.length === 1 && uf[0] === sel.w && us.length === 1 && us[0] === sel.w, '정답 뒤 밑줄 ' + JSON.stringify({uf, us}));
-  // 메모: 내 빈칸만 있어도 보기 화면에 목록 → 수정에서 ✕ → 저장하면 지워짐
+  // 메모: 내 빈칸만 있어도 보기 화면에 목록(문장마다 한 줄) → 수정: 메모 칸들 아래(넘김 영역 안) 한 줄로 접힘, 펼치면 문장마다 칩 → ✕ → 저장하면 지워짐(2026-12-22)
   await pA.keyboard.press('m'); await pA.waitForSelector('.ubv');
   const mv = await J(pA, () => document.querySelector('.ubv').textContent);
-  await tap(pA, '[data-act=memoEdit]'); await pA.waitForSelector('.ubs .ubi');
-  const me = await J(pA, () => [...document.querySelectorAll('.ubs .ubi span')].map(s => s.textContent));
-  await tap(pA, '.ubs [data-act=ubDel]'); await tap(pA, '[data-act=memoSave]');
+  await tap(pA, '[data-act=memoEdit]'); await pA.waitForSelector('#sheet .shb .ubs .ubt');
+  const fold = await J(pA, () => { const t = document.querySelector('.ubs .ubt'); return {t: t.textContent, x: t.getAttribute('aria-expanded'), c: document.querySelectorAll('.ubs .ubc').length, last: document.querySelector('#sheet .shb').lastElementChild.matches('.ubs')}; });
+  await tap(pA, '.ubs .ubt'); await pA.waitForSelector('.ubs .ubc');
+  const me = await J(pA, () => ({k: [...document.querySelectorAll('.ubs .ubk')].map(s => s.textContent), c: [...document.querySelectorAll('.ubs .ubc')].map(s => s.textContent), x: document.querySelector('.ubs .ubt').getAttribute('aria-expanded')}));
+  await tap(pA, '.ubs [data-act=ubDel]');
+  const left = await J(pA, () => ({t: document.querySelector('.ubs .ubt').textContent, c: document.querySelectorAll('.ubs .ubc').length}));
+  await tap(pA, '[data-act=memoSave]');
   await waitFor(pA, k => (window.__jd.st.notes[k]?.ub || ['x']).length === 0, qU.key);
   await pA.keyboard.press('Escape');
   const gone = await J(pA, () => document.querySelectorAll('u.ubf').length);
-  assert(mv === '내 빈칸① ' + sel.w && me.length === 1 && me[0] === `① ${sel.k + 1}째 문장 · ${sel.w}` && gone === 0, '메모 목록·지우기 ' + JSON.stringify({mv, me, gone}));
-  return `${qU.no} ${sel.k + 1}째 문장 '${sel.w}' → ①, 누를 때마다 답·빈칸, 걸친 고르기 2가지 막음, 정답 뒤·문장 풀기 밑줄, ✕·저장으로 지움`;
+  assert(mv === `내 빈칸 1개${sel.k + 1}째 문장①${sel.w}` && fold.t === '내 빈칸 1개펼치기' && fold.x === 'false' && fold.c === 0 && fold.last
+    && me.x === 'true' && me.k.join() === `${sel.k + 1}째 문장` && me.c.join() === `①${sel.w}✕` && left.c === 0 && left.t === '내 빈칸 0개1개 뺌 · 저장하면 지워져요접기' && gone === 0, '메모 목록·지우기 ' + JSON.stringify({mv, fold, me, left, gone}));
+  // 두 문장에 하나씩: 보기 화면·수정 화면은 문장마다 한 줄, 접힌 목록은 한 줄 높이. 정답 뒤 지문에서 밑줄 친 내 빈칸을 고르면 '내 빈칸 지우기' → 바로 지워짐
+  await tap(pA, '[data-act=bmode][data-v=""]'); await pA.waitForSelector('.psg p[data-k] > span[data-o]');
+  const mk = async (kNot, n) => {
+    const s = await J(pA, kNot => {
+      const sp = [...document.querySelectorAll('.psg p[data-k] > span[data-o]')].find(x => +x.parentElement.dataset.k !== kNot && /\S{2,}/.test(x.textContent)), tn = sp.firstChild, m = /\S{2,}/.exec(tn.textContent), r = document.createRange();
+      r.setStart(tn, m.index); r.setEnd(tn, m.index + m[0].length); const g = getSelection(); g.removeAllRanges(); g.addRange(r);
+      return {k: +sp.parentElement.dataset.k, w: m[0]};
+    }, kNot);
+    await pA.waitForSelector('#ubbar:not([hidden]) [data-act=ubMake]', {timeout: 3000}); await pA.click('#ubbar [data-act=ubMake]');
+    await waitFor(pA, ([k, n]) => (window.__jd.st.notes[k]?.ub || []).length === n && document.querySelectorAll('.psg u.ubf').length === n, [qU.key, n]);
+    return s;
+  };
+  const m1 = await mk(-1, 1), m2 = await mk(m1.k, 2), [f1, f2] = m1.k < m2.k ? [m1, m2] : [m2, m1];
+  await pA.keyboard.press('m'); await pA.waitForSelector('.ubv');
+  const v2 = await J(pA, () => [...document.querySelectorAll('.ubv .ubl')].map(p => p.textContent));
+  await tap(pA, '[data-act=memoEdit]'); await pA.waitForSelector('.ubs .ubt');
+  const h0 = await J(pA, () => Math.round(document.querySelector('.ubs').getBoundingClientRect().height));
+  await tap(pA, '.ubs .ubt'); await pA.waitForSelector('.ubs .ubc');
+  const g2 = await J(pA, () => [...document.querySelectorAll('.ubs .ubg')].map(g => g.textContent));
+  await pA.screenshot({path: OUT + '/e30-ub-edit-412.png'});
+  await tap(pA, '[data-act=memoCancel]'); await pA.waitForSelector('.ubv'); await pA.keyboard.press('Escape');
+  await waitFor(pA, () => !window.__jd.S.sheet);
+  const pickU = () => J(pA, () => { const t = document.querySelector('.psg u.ubf').firstChild, r = document.createRange(), g = getSelection(); r.setStart(t, 0); r.setEnd(t, Math.min(2, t.length)); g.removeAllRanges(); g.addRange(r); });
+  await pickU(); await pA.waitForSelector('#ubbar:not([hidden]) [data-act=ubRm]', {timeout: 3000});
+  const bar2 = await J(pA, () => document.querySelector('#ubbar').textContent);
+  await pA.screenshot({path: OUT + '/e30-ub-rm-412.png'});
+  await pA.click('#ubbar [data-act=ubRm]');
+  await waitFor(pA, k => (window.__jd.st.notes[k]?.ub || []).length === 1 && document.querySelectorAll('.psg u.ubf').length === 1, qU.key);
+  const rest = await J(pA, k => window.__jd.st.notes[k].ub.map(u => u.t), qU.key);
+  await pickU(); await pA.waitForSelector('#ubbar:not([hidden]) [data-act=ubRm]', {timeout: 3000}); await pA.click('#ubbar [data-act=ubRm]');
+  await waitFor(pA, k => (window.__jd.st.notes[k]?.ub || ['x']).length === 0 && !document.querySelector('.psg u.ubf'), qU.key);
+  assert(v2.join('|') === `${f1.k + 1}째 문장①${f1.w}|${f2.k + 1}째 문장②${f2.w}` && h0 < 70 && g2.join('|') === `${f1.k + 1}째 문장①${f1.w}✕|${f2.k + 1}째 문장②${f2.w}✕`
+    && bar2 === `‘${f1.w.length > 14 ? f1.w.slice(0, 14) + '…' : f1.w}’내 빈칸 지우기` && rest.join() === f2.w, '두 문장·지문에서 지우기 ' + JSON.stringify({m1, m2, v2, h0, g2, bar2, rest}));
+  return `${qU.no} ${sel.k + 1}째 문장 '${sel.w}' → ①, 누를 때마다 답·빈칸, 걸친 고르기 2가지 막음, 정답 뒤·문장 풀기 밑줄, 접힌 목록(${h0}px)·문장 칩·✕·저장으로 지움, 지문에서 골라 지움`;
 });
 
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });

@@ -593,7 +593,10 @@ function ubSelInfo() {
   if (!a && !b) return null;
   if (a !== b) return {err: '한 문장 안에서 골라 주세요.'};
   if ([...a.querySelectorAll('[data-bl]')].some(x => r.intersectsNode(x))) return {err: '원래 빈칸과 겹쳐요.'};
-  if ([...a.querySelectorAll('[data-ub]')].some(x => r.intersectsNode(x))) return {err: '이미 내 빈칸이에요.'};
+  // 내 빈칸에 걸친 고르기는 그 내 빈칸 지우기(한 번에 하나, 사용자 2026-12-22 '좋아 진행해')
+  const hit = [...a.querySelectorAll('[data-ub]')].filter(x => r.intersectsNode(x));
+  if (hit.length > 1) return {err: '내 빈칸은 하나씩 지울 수 있어요.'};
+  if (hit.length) { const i = +hit[0].dataset.ub, u = (st.notes[c.key]?.ub || [])[i]; return u ? {key: c.key, del: i, t: u.t} : null; }
   const sp = [...a.querySelectorAll('[data-o]')].filter(x => r.intersectsNode(x));
   if (!sp.length) return null;
   const at = (x, nd, o) => { const rr = document.createRange(); rr.setStart(x, 0); rr.setEnd(nd, o); return rr.toString().length; };
@@ -607,10 +610,13 @@ function ubShow(x) {
   let el = document.getElementById('ubbar');
   if (!x) { if (el) el.hidden = true; return; }
   if (!el) { el = document.createElement('div'); el.id = 'ubbar'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  const tt = document.getElementById('toast'); if (tt && !tt.hidden) { tt.hidden = true; clearTimeout(S.toastT); } // 잇달아 만들 때 앞 안내가 단추와 겹치지 않게
   el.innerHTML = x.err ? `<span class="ube">${esc(x.err)}</span>`
-    : `<span>‘${esc(x.t.length > 14 ? x.t.slice(0, 14) + '…' : x.t)}’</span><button type="button" class="pri sm" data-act="ubMake">빈칸으로 만들기</button>`;
+    : x.del != null ? `<span>‘${esc(ubShort(x.t))}’</span><button type="button" class="sec sm" data-act="ubRm">내 빈칸 지우기</button>`
+    : `<span>‘${esc(ubShort(x.t))}’</span><button type="button" class="pri sm" data-act="ubMake">빈칸으로 만들기</button>`;
   el.hidden = false;
 }
+const ubShort = t => t.length > 14 ? t.slice(0, 14) + '…' : t;
 let ubT = 0;
 document.addEventListener('selectionchange', () => {
   const x = ubSelInfo();
@@ -620,14 +626,27 @@ document.addEventListener('selectionchange', () => {
 });
 ACT.ubMake = () => {
   const x = S.ubSel, c = S.card;
-  if (!x || x.err || !c || c.key !== x.key || !ready()) return;
+  if (!x || x.err || x.del != null || !c || c.key !== x.key || !ready()) return;
   const q = qOf(c.key), n0 = st.notes[c.key] || {}, r = C.ubAdd(q, n0.ub, x.k, x.s, x.e);
   if (r.err) { toast(r.err); return; }
   keepText();
   putDoc('note', c.key, Object.assign({kw: [], memo: '', items: {}, side: 'a', pics: []}, n0, {key: c.key, no: q.no, ub: r.ub, at: Math.max(now(), (n0.at || 0) + 1)}));
   getSelection()?.removeAllRanges(); clearTimeout(ubT); S.ubSel = null; ubShow(null);
   renderCard();
-  toast('내 빈칸으로 만들었어요. 지우려면 메모 → 수정에서 ✕를 누르세요.');
+  toast('내 빈칸으로 만들었어요. 정답을 연 뒤 그 문구를 다시 고르면 지울 수 있어요.');
+};
+/** 지문에서 고른 내 빈칸 지우기: 바로 저장(사용자 2026-12-22 '좋아 진행해'). 메모 창 ✕도 그대로 됨. */
+ACT.ubRm = () => {
+  const x = S.ubSel, c = S.card;
+  if (!x || x.del == null || !c || c.key !== x.key || !ready()) return;
+  const n0 = st.notes[c.key] || {}, U = n0.ub || [];
+  if (U[x.del]?.t !== x.t) return; // 그사이 목록이 바뀜
+  keepText();
+  putDoc('note', c.key, Object.assign({}, n0, {ub: U.filter((_, i) => i !== x.del), at: Math.max(now(), (n0.at || 0) + 1)}));
+  getSelection()?.removeAllRanges(); clearTimeout(ubT); S.ubSel = null; ubShow(null);
+  c.upeek = {}; // 뒤 내 빈칸 자리가 당겨지니 열어 둔 칸 기억은 비움
+  renderCard();
+  toast(`‘${ubShort(x.t)}’ 내 빈칸을 지웠어요.`);
 };
 
 /* ---------- 다른 간격(더보기): 1주·2주·직접 넣기·날짜 고르기 ---------- */
@@ -679,8 +698,9 @@ function memoViewHtml(c, q, n, msg) {
   const tx = s.memo.trim() ? '<div class="mtx">' + memoTextHtml(s.memo) + '</div>' : '';
   const im = its.length ? (c.revealed ? `<div class="imv"><h3>${imName(q)}</h3>` + its.map(it => `<p class="itx">${esc(it.t)}</p><p class="imm">${esc(C.itemMemo(n.items, it))}</p>`).join('') + '</div>'
     : `<p class="hint2">${imName(q)} ${its.length}개는 정답을 연 뒤에 보여요.</p>`) : '';
-  const U = C.isBlank(q) ? n.ub || [] : [], UP = U.length ? C.ubPlace(q, U) : null;
-  const ubv = U.length ? (c.revealed ? '<div class="imv ubv"><h3>내 빈칸</h3>' + U.map((u, i) => [UP.no[i] || 1e9, `<p class="itx"><b>${UP.no[i] ? C.ubNum(UP.no[i]) : '못 찾음'}</b> ${esc(u.t)}</p>`]).sort((a, b) => a[0] - b[0]).map(x => x[1]).join('') + '</div>'
+  const U = C.isBlank(q) ? n.ub || [] : []; // 내 빈칸: 문장마다 한 줄(2026-12-22)
+  const ubv = U.length ? (c.revealed ? `<div class="imv ubv"><h3>내 빈칸 ${U.length}개</h3>` + C.ubGroups(q, U).map(g => `<p class="ubl"><span class="ubk">${g.k >= 0 ? g.k + 1 + '째 문장' : '못 찾음'}</span><span>`
+    + g.items.map(x => (x.no ? '<b>' + C.ubNum(x.no) + '</b>' : '') + esc(x.t)).join(' · ') + '</span></p>').join('') + '</div>'
     : `<p class="hint2">내 빈칸 ${U.length}개는 정답을 연 뒤에 보여요.</p>`) : '';
   const body = kw + tx + picsHtml(s.pics, 'big') + im + ubv;
   return `<div class="shb"><h2>${memoTitle(q, c.si)}</h2><p class="hint2">${esc(q.no)} · ${s.side === 'q' ? '문제와 함께 보여요' : '정답을 연 뒤에 보여요'}</p>${msg ? `<p class="saved" role="status">${esc(msg)}</p>` : ''}
@@ -696,18 +716,37 @@ function memoEditHtml(c, q, n, items) {
     <div class="row"><button type="button" class="sec" data-act="picAdd">그림 넣기</button><input type="file" id="picf" data-chg="picf" accept="image/*" multiple hidden></div>
     <p class="hint2" id="picmsg" role="status">사진이나 캡처를 고르세요. 키보드가 있으면 Ctrl+V로 붙여 넣어도 돼요. 메모 하나에 ${PICS_PER_NOTE}장까지예요.</p>
     <label>보이는 때</label><div class="seg" role="group"><button data-act="memoSide" data-v="q" class="${S.memoSide === 'q' ? 'on' : ''}">문제와 함께</button><button data-act="memoSide" data-v="a" class="${S.memoSide === 'a' ? 'on' : ''}">정답을 연 뒤</button></div>
-    ${items.length ? `<div class="ims"><label>${imName(q)}</label>${C.isBlank(q) ? '<p class="hint2">문장마다 이해하거나 외울 때 도움이 되는 말을 적어요. 정답을 열면 그 문장 아래에 보여요.</p>' : ''}` + items.map((it, i) => `<p class="itx">${esc(it.t)}</p><textarea data-im="${i}" rows="1" maxlength="300">${esc(C.itemMemo(n.items, it))}</textarea>`).join('') + '</div>' : `<p class="hint2">${imName(q)}는 정답을 연 뒤에 달 수 있어요.</p>`}</div>
-    ${C.isBlank(q) ? ubEditHtml(c, q) : ''}
+    ${items.length ? `<div class="ims"><label>${imName(q)}</label>${C.isBlank(q) ? '<p class="hint2">문장마다 이해하거나 외울 때 도움이 되는 말을 적어요. 정답을 열면 그 문장 아래에 보여요.</p>' : ''}` + items.map((it, i) => `<p class="itx">${esc(it.t)}</p><textarea data-im="${i}" rows="1" maxlength="300">${esc(C.itemMemo(n.items, it))}</textarea>`).join('') + '</div>' : `<p class="hint2">${imName(q)}는 정답을 연 뒤에 달 수 있어요.</p>`}
+    ${C.isBlank(q) ? ubEditHtml(c, q) : ''}</div>
     <div class="row shf"><button class="sec" data-act="memoCancel" style="flex:1">취소</button><button class="pri" data-act="memoSave" style="flex:1">저장</button></div>`;
 }
-/** 메모 고치기 창의 '내 빈칸' 목록(정답을 연 뒤): 번호·몇째 문장·문구와 ✕(저장을 눌러야 지워짐). */
+/** 메모 고치기 창의 '내 빈칸'(메모 칸들 맨 아래, 함께 넘어감). 정답을 연 뒤엔 처음에 '내 빈칸 N개 · 펼치기' 한 줄로 접혀 있고,
+ *  펼치면 문장마다 한 줄에 칩과 ✕(저장을 눌러야 지워짐). 사용자 2026-12-22 '좋아 진행해': 많으면 목록이 창을 다 차지해 메모 고칠 자리가 없었음. */
 function ubEditHtml(c, q) {
-  const U = S.memoUb || [], P = C.ubPlace(q, U), line = i => P.lines.findIndex(a => a.some(x => x.i === i));
-  const rows = c.revealed ? U.map((u, i) => ({i, u, no: P.no[i], k: line(i)})).sort((a, b) => (a.no || 1e9) - (b.no || 1e9))
-    .map(x => `<div class="ubi"><span><b>${x.no ? C.ubNum(x.no) : '못 찾음'}</b> ${x.k >= 0 ? x.k + 1 + '째 문장 · ' : ''}${esc(x.u.t)}</span><button type="button" class="sec sm" data-act="ubDel" data-i="${x.i}" aria-label="내 빈칸 ${esc(x.u.t)} 지우기">✕</button></div>`).join('') : '';
-  return `<div class="ubs"><label>내 빈칸</label><p class="hint2">지문에서 문구를 길게 눌러 고르면(PC는 끌어서) 아래에 '빈칸으로 만들기'가 떠요.${U.length && !c.revealed ? ' 지금 ' + U.length + '개예요. 목록은 정답을 연 뒤에 보여요.' : U.length ? ' ✕를 누르고 저장하면 지워져요.' : ''}</p>${rows}</div>`;
+  const U = S.memoUb || [], D = S.memoUbDel || new Set(), gone = U.filter((_, i) => D.has(i)).length;
+  if (!U.length) return `<div class="ubs"><label>내 빈칸</label><p class="hint2">지문에서 문구를 길게 눌러 고르면(PC는 끌어서) 아래에 '빈칸으로 만들기'가 떠요.</p></div>`;
+  if (!c.revealed) return `<div class="ubs"><label>내 빈칸 ${U.length}개</label><p class="hint2">목록은 정답을 연 뒤에 보여요.</p></div>`;
+  const open = !!S.memoUbOpen;
+  const head = `<button type="button" class="ubt" data-act="ubToggle" aria-expanded="${open}"><b>내 빈칸 ${U.length - gone}개</b>${gone ? `<span class="ubx">${gone}개 뺌 · 저장하면 지워져요</span>` : ''}<span class="ubm">${open ? '접기' : '펼치기'}</span></button>`;
+  if (!open) return `<div class="ubs">${head}</div>`;
+  const G = C.ubGroups(q, U).map(g => ({k: g.k, items: g.items.filter(x => !D.has(x.i))})).filter(g => g.items.length);
+  const body = G.map(g => `<div class="ubg"><span class="ubk">${g.k >= 0 ? g.k + 1 + '째 문장' : '못 찾음'}</span><div class="ubcs">`
+    + g.items.map(x => `<span class="ubc">${x.no ? '<b>' + C.ubNum(x.no) + '</b>' : ''}<span>${esc(x.t)}</span><button type="button" data-act="ubDel" data-i="${x.i}" aria-label="내 빈칸 ${esc(x.t)} 빼기">✕</button></span>`).join('') + '</div></div>').join('');
+  return `<div class="ubs">${head}<p class="hint2">✕로 빼고 저장하면 지워져요. 지문에서 내 빈칸을 다시 고르면 바로 지울 수도 있어요.</p>${body || '<p class="hint2">모두 뺐어요.</p>'}</div>`;
 }
-ACT.ubDel = b => { (S.memoUbDel || (S.memoUbDel = new Set())).add(+b.dataset.i); b.closest('.ubi')?.remove(); };
+/** 내 빈칸 칸만 다시 그림(적던 메모 칸은 그대로). */
+function ubRedraw() { const c = S.card, el = document.querySelector('#sheet .ubs'); if (c && el) el.outerHTML = ubEditHtml(c, qOf(c.key)); }
+ACT.ubToggle = () => {
+  S.memoUbOpen = !S.memoUbOpen; ubRedraw();
+  const sb = document.querySelector('#sheet .shb'), u = sb?.querySelector('.ubs'), t = u?.querySelector('.ubt');
+  t?.focus({preventScroll: true});
+  if (S.memoUbOpen && sb && u) { const r = u.getBoundingClientRect(), R = sb.getBoundingClientRect(); if (r.bottom > R.bottom) sb.scrollTop += Math.min(r.bottom - R.bottom, r.top - R.top); } // 펼친 목록이 보이게
+};
+ACT.ubDel = b => {
+  const nx = b.closest('.ubc')?.nextElementSibling?.querySelector('[data-act=ubDel]')?.dataset.i;
+  (S.memoUbDel || (S.memoUbDel = new Set())).add(+b.dataset.i); ubRedraw();
+  (document.querySelector(`#sheet .ubc [data-i="${nx}"]`) || document.querySelector('#sheet .ubt'))?.focus({preventScroll: true});
+};
 /** 항목·문장 메모 칸은 여러 줄(Enter로 줄바꿈, 사용자 2026-12-20 '진행해'). 칸은 쓰는 만큼 늘어남(CSS field-sizing), 그걸 모르는 브라우저만 여기서 늘림. */
 const IM_GROW = !(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
 const growIm = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; };
@@ -725,7 +764,7 @@ function memoOpen(mode, msg) {
     S.memoSide = s.side;
     S.memoPics = s.pics.map(p => ({id: p.id, w: p.w, h: p.h}));
     S.memoNew = new Map();
-    S.memoUb = (n.ub || []).slice(); S.memoUbDel = new Set(); // 내 빈칸: ✕는 저장할 때 반영
+    S.memoUb = (n.ub || []).slice(); S.memoUbDel = new Set(); S.memoUbOpen = false; // 내 빈칸: ✕는 저장할 때 반영, 목록은 열 때마다 접힘
     const items = c.revealed ? memoItemsOf(c, q) : [];
     openSheet('memo', memoEditHtml(c, q, n, items), MEMO_SH);
     if (IM_GROW) document.querySelectorAll('textarea[data-im]').forEach(growIm);
