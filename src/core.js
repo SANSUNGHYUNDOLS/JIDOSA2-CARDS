@@ -694,6 +694,12 @@ export function fitSize(w, h, max) {
  * 메모 글을 보기 화면용 덩어리로 나눈다. '- '·'• '·'· '·'* '로 시작한 줄이 이어지면 글머리표 목록 {ul: [...]},
  * 나머지는 빈 줄로 나눈 문단 {p: '줄\n줄'}(줄바꿈과 앞 칸 띄움은 그대로). '-5℃'처럼 기호 뒤에 띄움이 없으면 글머리표가 아니다.
  */
+/** '함께 볼 조문' 설명 줄(li)에 붙일 원문(문항 파일 lko 칸, 2026-12-27). [{key, h, n?, b?, g?}], 없으면 []. */
+export function lkoOf(lko, no, li) {
+  const rows = lko?.q?.[no];
+  if (!Array.isArray(rows)) return [];
+  return rows.filter(r => Array.isArray(r) && r[0] === li && lko.t?.[r[1]]).map(r => ({key: r[1], ...lko.t[r[1]]}));
+}
 export function memoBlocks(t) {
   const out = []; let p = null, ul = null;
   for (const raw of String(t || '').replace(/\r\n?/g, '\n').split('\n')) {

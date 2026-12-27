@@ -1597,6 +1597,35 @@ await step('31. 원래 빈칸은 누른 자리만 열림: 같은 글자가 다�
   return `${qR.no} '${L[0]}' ${L[1].length}자리: 둘째 자리만 열림·다시 누르면 닫힘·정답 보기는 다 열림`;
 });
 
+await step('32. 함께 볼 조문 원문: 설명 줄 아래 접힌 원문 단추, 누르면 조문 글, 긴 별표는 호마다 접힘(2026-12-27)', async () => {
+  const L = bank.lko, has = (q, f) => (L.q[q.no] || []).some(r => f(r[1], L.t[r[1]]));
+  const n = await J(pA, () => Object.keys(window.__jd.st.lko?.t || {}).length);
+  assert(n === Object.keys(L.t).length, '앱에 원문 묶음 ' + n);
+  const qA = take(q => has(q, k => k === '규221의2')), qG = take(q => has(q, (k, t) => !!t.g));
+  const look = async (q, key) => {
+    await open(pA, q.key); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.more');
+    return J(pA, h => {
+      const d = [...document.querySelectorAll('.more > details')].find(x => x.querySelector('summary')?.textContent === '함께 볼 조문');
+      d.open = true;
+      const lk = [...d.querySelectorAll('details.lko')].find(x => x.querySelector('.lkh').textContent === h);
+      const shut = !lk.open; // 크롬 158은 접힌 details 안에도 자리를 잡아 높이로는 못 봄
+      lk.querySelector('summary').click();
+      const g = lk.querySelector('details.lkg');
+      if (g) g.querySelector('summary').click();
+      return {shut, open: lk.open, sum: lk.querySelector('summary').innerText, body: lk.querySelector('.lkb').innerText, groups: lk.querySelectorAll('details.lkg').length, g1: g ? g.open && g.innerText : '', n: d.querySelectorAll('details.lko').length, li: lk.closest('li')?.firstChild?.textContent || ''};
+    }, L.t[key].h);
+  };
+  const a = await look(qA, '규221의2');
+  assert(a.shut && a.open && /원문/.test(a.sum) && /제221조의2\(충돌위험 방지조치\)/.test(a.sum) && /후방영상표시장치/.test(a.body) && /제221조의2/.test(a.li), '조문 원문 ' + JSON.stringify(a));
+  await pA.evaluate(() => document.querySelector('.more details.lko[open]')?.scrollIntoView({block: 'start'}));
+  await pA.screenshot({path: OUT + '/e32-lko-412.png'});
+  const gk = L.q[qG.no].find(r => L.t[r[1]].g)[1], b = await look(qG, gk);
+  assert(b.open && b.groups === L.t[gk].g.length && b.g1 && b.g1.length > 4, '긴 별표 ' + JSON.stringify(b).slice(0, 400));
+  await pA.evaluate(() => document.querySelector('.more details.lkg[open]')?.scrollIntoView({block: 'center'}));
+  await pA.screenshot({path: OUT + '/e32-lkg-412.png'});
+  return `${qA.no} 원문 ${a.n}개 중 '${a.sum.replace(/\s+/g, ' ').slice(0, 40)}' 펼침 / ${qG.no} ${L.t[gk].h.slice(0, 30)} 호 ${b.groups}개`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();

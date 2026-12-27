@@ -631,3 +631,21 @@ test('빈칸 문항 문장 메모(2026-12-18): 줄마다 항목, 옛 빈칸 메�
   const qn = QS.find(x => !C.isBlank(x) && !C.isCommon(x)), it = C.subModel(qn, 0, null).rel[0];
   assert.equal(C.itemMemo({[C.imKey(it)]: 'x'}, it), 'x'); assert.equal(C.itemMemo({}, it), ''); assert.deepEqual(C.lineItems(qn), []);
 });
+
+test('함께 볼 조문 원문(2026-12-27): 설명 줄마다 원문, 제N조의M·별표 한 호·긴 별표 호 묶음', () => {
+  const L = JSON.parse(fs.readFileSync(BASIC, 'utf8')).lko;
+  assert.ok(L && Object.keys(L.t).length > 300 && Object.keys(L.q).length > 200, 'lko 칸');
+  const no = 'A-건설기계-규-221의3-01', rows = L.q[no], li = rows.find(r => r[1] === '규221의2')[0];
+  const got = C.lkoOf(L, no, li);
+  assert.ok(got.some(o => o.key === '규221의2' && o.h === '규칙 제221조의2(충돌위험 방지조치)' && o.b.some(x => /후방영상표시장치/.test(x[1]))), JSON.stringify(got.map(o => o.h)));
+  assert.ok(!got.some(o => o.key === '규221'), '제221조의2를 제221조로 읽지 않음');
+  const q = QS.find(x => x.no === no), free = q.link.findIndex((_, i) => !rows.some(r => r[0] === i));
+  if (free >= 0) assert.deepEqual(C.lkoOf(L, no, free), []);
+  const h3 = L.t['규별4-3'];
+  assert.equal(h3.h, '규칙 별표 4(사전조사 및 작업계획서 내용) 제3호');
+  assert.deepEqual(h3.b[0], [0, '3. 차량계 건설기계를 사용하는 작업']);
+  const g = Object.values(L.t).find(t => t.g);
+  assert.ok(g && g.g.length >= 3 && g.g.every(x => x.h && Array.isArray(x.b)), '긴 별표는 호마다');
+  assert.deepEqual(C.lkoOf(null, no, li), []); assert.deepEqual(C.lkoOf(L, 'X-없음', 0), []);
+  assert.deepEqual(C.lkoOf({t: {}, q: {[no]: [[0, '없는열쇠']]}}, no, 0), []);
+});

@@ -196,11 +196,14 @@ function moreHtml(c, q) {
   sec.push(['외우는 법', (mm ? `<p><b>두문자${h.m ? '<i class="mine">고침</i>' : ''}</b> ${esc(mm)}${h.m ? `<br><small class="orig">원래: ${esc(om || '없음')}</small>` : ''}</p>` : `<p class="none">${q.mnem ? '이 물음은' : '이 문항은'} 두문자가 없어요.</p>`) + tipHtml(q, c.si) + '<p><button class="lnk" data-act="hintEdit">힌트 고치기</button></p>', true]);
   if (q.diff?.length) sec.push(['규칙·지침 차이 ' + q.diff.length, q.diff.map(d => `<div class="df"><p class="dh"><b>${esc(d[0])}</b><span class="jd ${jd(d[3])}">${esc(d[3])}</span></p><p><i class="kyu">규</i>${esc(d[1])}</p><p><i class="ji">지</i>${esc(d[2])}</p></div>`).join(''), true]);
   if (q.trap) sec.push(['함정', '<p>' + esc(q.trap) + '</p>']);
-  if (q.link?.length) sec.push(['함께 볼 조문', '<ul>' + q.link.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>']);
+  if (q.link?.length) sec.push(['함께 볼 조문', '<ul class="lnks">' + q.link.map((l, i) => '<li>' + esc(l) + lkoHtml(C.lkoOf(st.lko, q.no, i)) + '</li>').join('') + '</ul>']);
   if (q.original?.length) sec.push(['근거 원문', q.original.map(o => `<p class="org"><b>${esc(o[0])}</b> ${esc(o[1])}</p>`).join('')]);
   sec.push(['개정·기출', `${q.rev ? '<p>' + esc(q.rev) + '</p>' : ''}${q.past ? '<p>' + esc(q.past) + '</p>' : ''}${q.star_g?.length ? '<p>기술사 같은 조문: ' + esc(q.star_g.join(', ')) + '</p>' : ''}${q.latest ? '<p>최신 시행: ' + esc(q.latest) + '</p>' : ''}`]);
   return '<section class="more">' + sec.map(([t, b, open]) => `<details${open ? ' open' : ''}><summary>${esc(t)}</summary><div class="db">${b}</div></details>`).join('') + '</section>';
 }
+/** '함께 볼 조문' 원문(2026-12-27): 설명 줄 아래 접힌 '원문 · 제목', 긴 별표는 호마다 한 번 더 접음. 수준(lv)만큼 들여 씀. */
+const lkoLines = b => (b || []).map(([lv, t]) => `<p class="lv${Math.min(Math.max(+lv || 0, 0), 4)}">${esc(t)}</p>`).join('');
+const lkoHtml = list => list.map(o => `<details class="lko"><summary><span class="lkt">원문</span><span class="lkh">${esc(o.h)}</span></summary><div class="lkb">${o.n ? '<p class="lkn">' + esc(o.n) + '</p>' : ''}${lkoLines(o.b)}${(o.g || []).map(g => `<details class="lkg"><summary>${esc(g.h)}</summary>${lkoLines(g.b)}</details>`).join('')}</div></details>`).join('');
 /** 지금 물음에 내 메모(키워드·글·그림)나 이 물음 항목의 항목 메모가 있나. 물음 1은 예전 메모 칸 그대로. */
 const hasSubNote = (c, q) => { const n = st.notes[c.key]; return !!n && (C.subHasNote(C.noteSub(n, c.si)) || memoItemsOf(c, q).some(it => C.itemMemo(n.items, it))); };
 const memoTitle = (q, si) => (q.subs || []).length > 1 ? '물음 ' + (si + 1) + ' 메모' : '내 메모';
