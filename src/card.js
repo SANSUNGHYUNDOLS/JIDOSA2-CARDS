@@ -87,8 +87,9 @@ function passageHtml(c, q) {
   const n = st.notes[c.key], items = n?.items, LI = c.revealed && items ? C.lineItems(q) : [], L = C.senLines(q), P = C.ubPlace(q, n?.ub);
   return '<div class="psg">' + q.passage.map((line, k) => {
     const lm = LI[k] ? C.itemMemo(items, LI[k]) : '', pre = (/^\s*○\s*/.exec(line) || [''])[0];
+    let j = 0; // 원래 빈칸은 자리마다(줄.몇째) 따로 열고 닫음: 같은 글자가 다른 자리에 또 있어도 같이 열리지 않게(사용자 2026-12-27 '제작진행해')
     const body = C.ubSegs(L[k], P.lines[k]).map(g => {
-      if (g.L) { const open = c.revealed || c.peek[g.L]; return `<button class="bl${open ? ' open' : ''}" data-act="peek" data-bl="${g.L}">${open ? '<i>' + g.L + '</i>' + esc(g.t) : '( ' + g.L + ' )'}</button>`; }
+      if (g.L) { const id = k + '.' + j++, open = c.revealed || c.peek[id]; return `<button class="bl${open ? ' open' : ''}" data-act="peek" data-bl="${g.L}" data-bp="${id}">${open ? '<i>' + g.L + '</i>' + esc(g.t) : '( ' + g.L + ' )'}</button>`; }
       if (g.u != null) {
         if (c.revealed) return `<u class="ubf" data-ub="${g.u}">${esc(g.t)}</u>`;
         const open = c.upeek?.[g.u], no = C.ubNum(g.no);
@@ -333,7 +334,7 @@ ACT.item = btn => {
   renderBar(); saveSess();
 };
 /** 빈칸을 누르면 그 답, 다시 누르면 빈칸으로(사용자 2026-12-20 15:18 KST 질문, 15:20 '좋아 제작진행해'). 정답 연 뒤에는 그대로. 기록에는 안 남음. */
-ACT.peek = b => { if (S.card.revealed) return; keepText(); const L = b.dataset.bl; S.card.peek[L] = !S.card.peek[L]; renderCard(); };
+ACT.peek = b => { if (S.card.revealed) return; keepText(); const id = b.dataset.bp; S.card.peek[id] = !S.card.peek[id]; renderCard(); };
 ACT.upeek = b => { if (S.card.revealed) return; keepText(); const u = S.card.upeek || (S.card.upeek = {}), i = b.dataset.ub; u[i] = !u[i]; renderCard(); };
 ACT.mode = b => {
   const c = S.card; keepText(); if (c.mode === b.dataset.mode) return;

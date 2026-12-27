@@ -1583,6 +1583,20 @@ await step('30. 내 빈칸: 빈칸 문항 지문에서 문구를 고르면 아�
   return `${qU.no} ${sel.k + 1}째 문장 '${sel.w}' → ①, 누를 때마다 답·빈칸, 걸친 고르기 2가지 막음, 정답 뒤·문장 풀기 밑줄, 접힌 목록(${h0}px)·문장 칩·✕·저장으로 지움, 지문에서 골라 지움`;
 });
 
+await step('31. 원래 빈칸은 누른 자리만 열림: 같은 글자가 다른 자리에 또 있어도 같이 안 열림, 다시 누르면 닫힘, 정답 보기는 다 열림(2026-12-27)', async () => {
+  const rep = q => { const n = {}; for (const l of q.passage) for (const m of l.matchAll(/\(\s*([ㄱ-ㅎ])\s*\)/g)) n[m[1]] = (n[m[1]] || 0) + 1; return Object.values(n).some(x => x > 1); };
+  const qR = take(q => q.qtype === '단답형(빈칸)' && rep(q));
+  await open(pA, qR.key); await pA.waitForSelector('.psg .bl[data-bp]');
+  const L = await J(pA, () => { const c = {}; for (const b of document.querySelectorAll('.psg .bl[data-bp]')) (c[b.dataset.bl] ||= []).push(b.dataset.bp); return Object.entries(c).find(([, a]) => a.length > 1); });
+  const st = () => J(pA, L => [...document.querySelectorAll(`.psg .bl[data-bl="${L}"]`)].map(b => b.classList.contains('open')), L[0]);
+  const s0 = await st();
+  await tap(pA, `.psg .bl[data-bp="${L[1][1]}"]`); const s1 = await st();
+  await tap(pA, `.psg .bl[data-bp="${L[1][1]}"]`); const s2 = await st();
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans .it'); const s3 = await st();
+  assert(s0.every(x => !x) && s1.filter(Boolean).length === 1 && s1[1] === true && s2.every(x => !x) && s3.length === L[1].length && s3.every(Boolean), '자리마다 열기 ' + JSON.stringify({L, s0, s1, s2, s3}));
+  return `${qR.no} '${L[0]}' ${L[1].length}자리: 둘째 자리만 열림·다시 누르면 닫힘·정답 보기는 다 열림`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();
