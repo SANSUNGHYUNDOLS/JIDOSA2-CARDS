@@ -1,7 +1,7 @@
 /* AI 채점(선택): 사용자가 설정에 넣은 본인 Gemini API 키로 부른다(개발 규격 3-4장). 단추를 눌렀을 때만 부른다. */
 
 /** 견본 aiGrade 지시문 + segs. */
-export function buildPrompt({stem, label, subq, items, req, n, text, sen}) {
+export function buildPrompt({stem, label, subq, items, req, n, text, sen, opt}) {
   return `너는 산업안전지도사 2차 시험(건설안전) 채점 보조다. 수험생 답을 모범답안 항목과 하나씩 대조한다.
 판정 기준
 - hit: 그 항목의 핵심 내용이 답에 있다. 표현이 달라도 뜻, 수치, 조건이 같으면 hit.
@@ -13,7 +13,7 @@ ${sen ? '모범답안 항목은 조문 문장이다. 자기 말로 써도 뜻, �
 ${stem}${subq ? '\n' + (label || '') + ' ' + subq : ''}
 
 [모범답안 항목]
-${items.map(it => it.id + ' | ' + it.t + (sen && it.b?.length ? ' [핵심어: ' + it.b.join(', ') + ']' : '')).join('\n')}
+${items.map(it => it.id + ' | ' + it.t + (sen && it.b?.length ? ' [핵심어: ' + it.b.join(', ') + ']' : '')).join('\n')}${opt?.length ? '\n\n[안 써도 되는 항목]\n수험생이 외우지 않기로 한 항목이다. 채점하지 않고 items에도 넣지 않는다. 답에 이 내용이 있으면 맞는 말(ok)로 본다.\n' + opt.map(it => '- ' + it.t).join('\n') : ''}
 
 [수험생 답]
 ${text.slice(0, 4000)}

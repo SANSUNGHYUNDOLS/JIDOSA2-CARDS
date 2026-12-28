@@ -1626,6 +1626,65 @@ await step('32. 함께 볼 조문 원문: 설명 줄 아래 접힌 원문 단추
   return `${qA.no} 원문 ${a.n}개 중 '${a.sum.replace(/\s+/g, ' ').slice(0, 40)}' 펼침 / ${qG.no} ${L.t[gk].h.slice(0, 30)} 호 ${b.groups}개`;
 });
 
+await step('33. 안 외움: 정답 뒤 안 외울 항목 고르기, 그 자리에 회색·꼬리표, 기억함 셈·놓친 항목·첫 글자 힌트에서 빠짐, 빈칸은 정답 전에도 회색 빈칸, 문장으로 풀 때는 줄(2026-12-28)', async () => {
+  const qS = take(q => q.qtype === '단답형' && q.kind !== '공통' && !(q.passage || []).length && q.subs.length === 1 && !q.subs[0].n && (q.subs[0].answer || []).length >= 4);
+  const N = qS.subs[0].answer.length;
+  await open(pA, qS.key); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
+  await tap(pA, '.ans [data-act=skipPick]'); await pA.waitForSelector('.tap.skp');
+  const pk = await J(pA, () => document.querySelectorAll('.ans button.it.pk[data-act=skipT]').length);
+  assert(pk === N, '고르기 항목 ' + pk);
+  await tap(pA, '.ans [data-act=skipT][data-id="0-a-1"]'); await tap(pA, '.ans [data-act=skipT][data-id="0-a-2"]');
+  await waitFor(pA, k => Object.keys(window.__jd.st.notes[k]?.skip || {}).length === 2, qS.key);
+  await tap(pA, '.ans [data-act=skipT][data-id="0-a-2"]'); // 다시 누르면 풀림
+  await waitFor(pA, k => Object.keys(window.__jd.st.notes[k]?.skip || {}).length === 1, qS.key);
+  const head1 = await J(pA, () => document.getElementById('cnt').textContent);
+  assert(head1 === `기억함 0/${N - 1} · 안 외움 1`, '머리 ' + head1);
+  await pA.evaluate(() => document.querySelector('.ans').scrollIntoView({block: 'start'}));
+  await pA.screenshot({path: OUT + '/e33-pick-412.png'});
+  await tap(pA, '.ans [data-act=skipDone]');
+  const v = await J(pA, () => ({skp: !!document.querySelector('.tap.skp'), btn: document.querySelectorAll('.ans button.it').length, sk: [...document.querySelectorAll('.ans .it.sk')].map(e => [e.tagName, e.querySelector('.skt')?.textContent])}));
+  assert(!v.skp && v.btn === N - 1 && v.sk.length === 1 && v.sk[0][0] === 'DIV' && v.sk[0][1] === '안 외움', '고른 뒤 ' + JSON.stringify(v));
+  await pA.evaluate(() => document.querySelector('.ans').scrollIntoView({block: 'start'}));
+  await pA.screenshot({path: OUT + '/e33-skip-412.png'});
+  // 다시 풀기 → 힌트 3단계: 첫 글자에서 안 외움 항목은 괄호
+  await tap(pA, '#bar [data-act=retry]');
+  for (let i = 0; i < 3; i++) await tap(pA, '#bar [data-act=hint]');
+  const t1 = qS.subs[0].answer[1].t, f1 = await J(pA, () => [...document.querySelectorAll('.hint p')].find(p => /첫 글자/.test(p.textContent))?.textContent || '');
+  assert(f1.includes('(' + t1.slice(0, 2) + '…)'), '첫 글자 ' + f1);
+  // 다시 정답 → 마지막 하나만 빼고 체크 → 1일: 기억함은 안 외움을 뺀 수, 놓친 항목에 안 외움 없음
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
+  await J(pA, () => { const b = [...document.querySelectorAll('.ans button.it')]; b.slice(0, -1).forEach(x => x.click()); });
+  await tap(pA, '#bar ' + pickSel('1일'));
+  await waitFor(pA, k => window.__jd.st.recs[k]?.reps >= 1 && window.__jd.store.pending() === 0, qS.key);
+  await sleep(300);
+  const rr = await rec(pA, qS.key), h = rr.hist[rr.hist.length - 1], mk = Object.keys(rr.miss || {});
+  assert(h.need === N - 1 && h.got === N - 2 && mk.length === 1 && mk[0] === qS.subs[0].answer[N - 1].t.slice(0, 40) && !mk.includes(t1.slice(0, 40)), '기록 ' + JSON.stringify([h.got, h.need, mk]));
+  // 빈칸 문항: 빈칸으로 풀 때 ㄱ을 안 외움 → 정답을 가려도 ㄱ 빈칸은 회색 '안 외움'
+  const qB = take(q => q.qtype === '단답형(빈칸)' && q.passage.length >= 2 && /^ㄱ\s*:/.test(q.subs[0].answer[0].t));
+  await open(pA, qB.key);
+  if (await J(pA, () => window.__jd.S.card.mode)) await tap(pA, '[data-act=bmode][data-v=""]');
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
+  await tap(pA, '.ans [data-act=skipPick]'); await tap(pA, '.ans [data-act=skipT][data-id="0-a-0"]');
+  await waitFor(pA, k => Object.keys(window.__jd.st.notes[k]?.skip || {}).length === 1, qB.key);
+  await tap(pA, '.ans [data-act=skipDone]'); await tap(pA, '#bar [data-act=retry]');
+  const bl = await J(pA, () => [...document.querySelectorAll('.psg .bl.sk')].map(e => e.textContent.replace(/\s+/g, ' ').trim()));
+  const nG = (qB.passage.join('\n').match(/\(\s*ㄱ\s*\)/g) || []).length;
+  assert(nG > 0 && bl.length === nG && bl.every(t => t === '( ㄱ 안 외움 )'), '회색 빈칸 ' + JSON.stringify(bl));
+  await pA.evaluate(() => document.querySelector('.psg').scrollIntoView({block: 'start'}));
+  await pA.screenshot({path: OUT + '/e33-blank-412.png'});
+  // 문장으로 풀기: 줄마다 따로 고르고, 정답 전 안내에 'N줄은 빼고'
+  await tap(pA, '[data-act=bmode][data-v="문장"]'); await waitFor(pA, () => window.__jd.S.card.mode === '문장');
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
+  await tap(pA, '.ans [data-act=skipPick]'); await tap(pA, '.ans [data-act=skipT][data-id="0-l-1"]');
+  await waitFor(pA, k => Object.keys(window.__jd.st.notes[k]?.skip || {}).length === 2, qB.key);
+  await tap(pA, '.ans [data-act=skipDone]');
+  const head2 = await J(pA, () => document.getElementById('cnt').textContent);
+  await tap(pA, '#bar [data-act=retry]');
+  const sent = await J(pA, () => document.querySelector('.sent small')?.textContent || '');
+  assert(head2 === `기억함 0/${qB.passage.length - 1} · 안 외움 1` && /안 외움 1줄은 빼고 써도 돼요/.test(sent), '문장 ' + JSON.stringify([head2, sent]));
+  return `${qS.no}: 고르기 ${pk}개 중 1개 → "${head1}", 기록 ${h.got}/${h.need}, 놓친 항목 ${mk.length}개 / ${qB.no}: 회색 빈칸 ${bl.length}곳, 문장 "${head2}"`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();

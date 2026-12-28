@@ -85,11 +85,15 @@ function passageHtml(c, q) {
   // 문장 메모(2026-12-18): 정답을 연 뒤 그 문장 바로 아래 · 내 빈칸(2026-12-20): 고른 문구를 ①② 칸으로(누를 때마다 답·빈칸), 정답 뒤엔 밑줄
   // 줄은 조각으로 그림: 그냥 글은 <span data-o>(채운 줄 글 안 자리, 내 빈칸 고르기에 씀), 원래 빈칸은 data-bl, 내 빈칸은 data-ub
   const n = st.notes[c.key], items = n?.items, LI = c.revealed && items ? C.lineItems(q) : [], L = C.senLines(q), P = C.ubPlace(q, n?.ub);
+  const skL = C.skipLetters(q, C.skipOf(n)); // '안 외움' 빈칸은 정답을 열기 전에도 회색 빈칸으로
   return '<div class="psg">' + q.passage.map((line, k) => {
     const lm = LI[k] ? C.itemMemo(items, LI[k]) : '', pre = (/^\s*○\s*/.exec(line) || [''])[0];
     let j = 0; // 원래 빈칸은 자리마다(줄.몇째) 따로 열고 닫음: 같은 글자가 다른 자리에 또 있어도 같이 열리지 않게(사용자 2026-12-27 '제작진행해')
     const body = C.ubSegs(L[k], P.lines[k]).map(g => {
-      if (g.L) { const id = k + '.' + j++, open = c.revealed || c.peek[id]; return `<button class="bl${open ? ' open' : ''}" data-act="peek" data-bl="${g.L}" data-bp="${id}">${open ? '<i>' + g.L + '</i>' + esc(g.t) : '( ' + g.L + ' )'}</button>`; }
+      if (g.L) {
+        const id = k + '.' + j++, open = c.revealed || c.peek[id], sk = skL.has(g.L);
+        return `<button class="bl${open ? ' open' : ''}${sk ? ' sk' : ''}" data-act="peek" data-bl="${g.L}" data-bp="${id}"${sk ? ` aria-label="빈칸 ${g.L} 안 외움"` : ''}>${open ? '<i>' + g.L + '</i>' + esc(g.t) : '( ' + g.L + (sk ? ' <small>안 외움</small>' : '') + ' )'}</button>`;
+      }
       if (g.u != null) {
         if (c.revealed) return `<u class="ubf" data-ub="${g.u}">${esc(g.t)}</u>`;
         const open = c.upeek?.[g.u], no = C.ubNum(g.no);
@@ -105,7 +109,20 @@ function stepHtml(c, q, m) {
   return `<div class="step">${done ? '<div class="sds">' + done + '</div>' : ''}<p class="sl">${esc(m.label || '물음 ' + (c.si + 1))}<small>${c.si + 1} / ${q.subs.length}</small></p><p class="sq">${esc(m.q)}</p></div>`;
 }
 /** 첫 글자 힌트: 써야 할 항목마다 앞 두 글자(ㄱ: 꼴 항목은 머리글자 + 한 글자). */
-const firstOf = m => m.rel.slice(0, m.req).map(it => { const b = /^([ㄱ-ㅎ]):\s*(.*)$/.exec(it.t); return b ? b[1] + ' ' + b[2].slice(0, 1) + '…' : it.t.slice(0, 2) + '…'; }).join(' · ');
+const firstOf = m => {
+  const out = []; let k = 0;
+  for (const it of m.all || m.rel) { // '안 외움' 항목은 그 자리에 괄호로(셈 밖)
+    if (m.req && k >= m.req) break;
+    const b = /^([ㄱ-ㅎ]):\s*(.*)$/.exec(it.t), s = b ? b[1] + ' ' + b[2].slice(0, 1) + '…' : it.t.slice(0, 2) + '…';
+    if (it.sk) out.push('(' + s + ')'); else { out.push(s); k++; }
+  }
+  return out.join(' · ');
+};
+/** 이 문항의 '안 외움' 표시(note.skip)와 그것을 넣은 정답 모델. 묻기·힌트 고치기·메모 항목은 표시 없이 원래 모델을 쓴다. */
+const skOf = c => C.skipOf(st.notes[c.key]);
+const smod = (c, q) => C.subModel(q, c.si, c.mode, skOf(c));
+/** '안 외울 항목 고르기' 중인가(정답을 연 그 물음에서만). */
+const skPick = c => !!c?.revealed && c.skPick === c.si;
 /** 원래 힌트(문항 파일): 지금 물음(공통 문항은 지금 형) 몫만. */
 const origHint = (c, q, m) => ({m: C.mnemOf(q, c.si, c.mode), k: C.kwordOf(q, c.si, c.mode), f: firstOf(m)});
 /** 힌트 고치기가 쓰는 형: 문장 풀기여도 빈칸 문항 그대로(두문자·핵심어·첫 글자는 빈칸 항목에 붙는다). 빈칸 문항의 항목 메모는 문장마다(memoItemsOf). */
@@ -114,7 +131,8 @@ const hmode = (c, q) => C.isSen(q, c.mode) ? null : c.mode;
 function senHintHtml(c, q) {
   const L = [], kw = C.noteSub(st.notes[c.key], c.si).kw, h = myHint(c, q), om = C.mnemOf(q, c.si, null), sh = C.senHints(q);
   if (c.hint >= 1) { if (kw.length) L.push(['내 키워드', esc(kw.join(' · '))]); L.push(['두문자', esc(h.m || om || '이 문항은 두문자가 없어요'), h.m]); }
-  if (c.hint >= 2) L.push(['줄 첫머리', '<ol class="shd">' + sh.heads.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>', false, true]);
+  const sk = skOf(c), LI = sk ? C.lineItems(q, c.si) : []; // '안 외움' 줄은 괄호로
+  if (c.hint >= 2) L.push(['줄 첫머리', '<ol class="shd">' + sh.heads.map((x, i) => '<li>' + esc(LI[i] && sk[C.imKey(LI[i])] ? '(' + x + ')' : x) + '</li>').join('') + '</ol>', false, true]);
   if (c.hint >= 3) L.push(['빈칸이던 말', '<span class="shx">' + esc(sh.words.join(' · ') || '없음') + '</span>', false, true]);
   return '<div class="hint">' + L.map(([a, b, mine, blk]) => blk ? `<div class="shw"><b>${a}</b>${b}</div>` : `<p><b>${a}${mine ? '<i class="mine">고침</i>' : ''}</b>${b}</p>`).join('') + '<p class="hed"><button class="lnk" data-act="hintEdit">힌트 고치기</button></p></div>';
 }
@@ -158,26 +176,30 @@ function pastHtml(c) {
   const d = last.d ? last.d.slice(5).replace('-', '.') : '';
   return `<details class="past"${(last.marks || []).some(m => m[2] === 'x') ? ' open' : ''}><summary>지난 내 답안 ${esc(d)} ${esc(C.pickLabel(C.pOf(last)))}</summary><div class="mytx">${wordsHtml(last.text, last.marks, false)}</div></details>`;
 }
-function itemHtml(c, it, inert, note) {
+/** 정답 항목 하나. '안 외움'(it.sk)은 회색 + 꼬리표로 그 자리에, 눌러도 체크되지 않는다. pk = 안 외울 항목 고르기 중(누르면 표시를 켜고 끔). */
+function itemHtml(c, it, inert, note, pk) {
   const a = c.ai[it.id];
   const aiTxt = a ? (a.s === 'hit' ? 'AI: 썼음' : a.s === 'part' ? 'AI: 일부' : 'AI: 빠짐') + (a.why ? ' · ' + a.why : '') : '';
   const im = !it.old && C.isBlank(qOf(c.key)) ? '' : C.itemMemo(note?.items, it); // 빈칸 문항은 빈칸 항목('ㄱ: 답') 말고 문장(줄)에 메모
   const ln = it.parts && note?.ub?.length ? /-l-(\d+)$/.exec(it.id) : null, ubl = ln ? C.ubPlace(qOf(c.key), note.ub).lines[+ln[1]] : null; // 문장으로 풀기 정답 줄: 내 빈칸 문구 밑줄
   const tx = ubl?.length ? C.ubSegs({t: it.t, parts: it.parts}, ubl).map(g => g.L ? '<b class="fl">' + hl(g.t, note?.kw) + '</b>' : g.u != null ? '<u class="ubf">' + hl(g.t, note?.kw) + '</u>' : hl(g.t, note?.kw)).join('')
     : it.parts ? it.parts.map(([t, f]) => f ? '<b class="fl">' + hl(t, note?.kw) + '</b>' : hl(t, note?.kw)).join('') : hl(it.t, note?.kw);
-  const body = `<span class="ck" aria-hidden="true"></span><span class="tx">${tx}${it.numd ? ' <b class="numd">수치 다름</b>' : ''}${it.r ? ' <small>' + esc(it.r) + '</small>' : ''}${it.o ? '<em class="oth"><b>' + esc(it.ol) + '</b>' + esc(it.o) + '</em>' : ''}${it.n ? '<em>' + esc(it.n) + '</em>' : ''}${a ? `<em class="ai ${a.s}">${esc(aiTxt)}</em>` : ''}${im ? '<em class="im">메모: ' + esc(im) + '</em>' : ''}</span>`;
-  const on = c.checks[it.id] ? ' on' : '';
-  return inert ? `<div class="it${on}">${body}</div>` : `<button class="it${on}" data-act="item" data-id="${esc(it.id)}" aria-pressed="${!!c.checks[it.id]}">${body}</button>`;
+  const body = `<span class="ck" aria-hidden="true"></span><span class="tx">${tx}${it.sk ? ' <b class="skt">안 외움</b>' : ''}${it.numd ? ' <b class="numd">수치 다름</b>' : ''}${it.r ? ' <small>' + esc(it.r) + '</small>' : ''}${it.o ? '<em class="oth"><b>' + esc(it.ol) + '</b>' + esc(it.o) + '</em>' : ''}${it.n ? '<em>' + esc(it.n) + '</em>' : ''}${a ? `<em class="ai ${a.s}">${esc(aiTxt)}</em>` : ''}${im ? '<em class="im">메모: ' + esc(im) + '</em>' : ''}</span>`;
+  const sk = it.sk ? ' sk' : '', on = !it.sk && c.checks[it.id] ? ' on' : '';
+  if (pk && !inert) return `<button class="it pk${sk}" data-act="skipT" data-id="${esc(it.id)}" aria-pressed="${!!it.sk}">${body}</button>`;
+  return inert || it.sk ? `<div class="it${on}${sk}">${body}</div>` : `<button class="it${on}" data-act="item" data-id="${esc(it.id)}" aria-pressed="${!!c.checks[it.id]}">${body}</button>`;
 }
-const ansHead = (c, m) => { const h = Math.min(C.hitsOf(c.checks, m), m.req); return m.n ? `${m.n}가지만 쓰면 됨 · 기억함 ${h}/${m.req}` : `기억함 ${h}/${m.req}`; };
+const ansHead = (c, m) => { const h = Math.min(C.hitsOf(c.checks, m), m.req); return (m.n ? `${m.n}가지만 쓰면 됨 · ` : '') + `기억함 ${h}/${m.req}` + (m.nsk ? ` · 안 외움 ${m.nsk}` : ''); };
 function ansHtml(c, q, m, note) {
   let h = `<section class="ans" id="ans"><div class="ah"><b>정답</b><span id="cnt">${ansHead(c, m)}</span></div>`;
   if (q.formula && c.mode) { const f = q.formula.find(x => x[0] === c.mode); if (f) h += `<p class="fm">${esc(c.mode)} 답안 = ${esc(f[1])}</p>`; }
   if (c.aiUsed && (c.aiMsg || c.aiWrong.length)) h += `<div class="aib">${c.aiFell ? '<p class="aifell">기본 모델 한도를 넘어 ' + esc(c.aiFell) + '로 채점했어요.</p>' : ''}${c.aiMsg ? '<p><b>AI 총평</b> ' + esc(c.aiMsg) + '</p>' : ''}${c.aiWrong.length ? '<p><b>틀렸거나 정답에 없는 내용</b></p><ul>' + c.aiWrong.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : ''}</div>`;
-  h += m.sen ? '<p class="tap">굵은 글씨가 빈칸이던 말이에요. 기억한 줄을 누르면 놓친 줄이 쌓여요. 안 눌러도 돼요.</p>' : '<p class="tap">기억한 항목을 누르면 놓친 항목이 쌓여요. 안 눌러도 돼요.</p>';
+  const pk = skPick(c), unit = m.sen ? '줄' : C.isBlank(q) ? '빈칸' : '항목';
+  h += pk ? `<p class="tap skp" role="status"><b>안 외울 ${unit}을 누르세요.</b> 다시 누르면 풀려요. 기억함 셈과 놓친 ${unit}에서 빠져요. <button class="lnk" data-act="skipDone">다 골랐어요</button></p>`
+    : '<p class="tap">' + (m.sen ? '굵은 글씨가 빈칸이던 말이에요. 기억한 줄을 누르면 놓친 줄이 쌓여요.' : '기억한 항목을 누르면 놓친 항목이 쌓여요.') + ` 안 눌러도 돼요. <button class="lnk" data-act="skipPick">안 외울 ${unit} 고르기</button></p>`;
   for (const g of m.groups) {
     if (!g.items.length && !g.none) continue;
-    const list = g.items.map(it => itemHtml(c, it, g.dim, note)).join('') + (g.none ? '<p class="none">' + esc(g.none) + '</p>' : '');
+    const list = g.items.map(it => itemHtml(c, it, g.dim, note, pk)).join('') + (g.none ? '<p class="none">' + esc(g.none) + '</p>' : '');
     if (g.dim || g.fold) h += `<details class="grp ${g.tag}${g.dim ? ' dim' : ''}"><summary>${esc(g.dim ? g.note : g.title)} ${g.items.length}개</summary>${list}</details>`;
     else h += `<div class="grp ${g.tag}">${C.isCommon(q) ? '<p class="gt">' + esc(g.title) + ' ' + g.items.length + '</p>' : ''}${list}</div>`;
   }
@@ -229,7 +251,7 @@ export function renderCard() {
   const c = S.card, q = c && qOf(c.key);
   if (!c || !q || !S.sess) { renderNoCard(); return; }
   S.view = 'card'; showTabs(null);
-  const m = C.subModel(q, c.si, c.mode), rec = st.recs[c.key], n0 = st.notes[c.key], note = n0 && {items: n0.items, kw: C.noteSub(n0, c.si).kw, ub: n0.ub}, pg = progress();
+  const m = smod(c, q), rec = st.recs[c.key], n0 = st.notes[c.key], note = n0 && {items: n0.items, kw: C.noteSub(n0, c.si).kw, ub: n0.ub}, pg = progress();
   // 넓은 화면에서 손글씨 판·타이핑 칸은 오른쪽 칸에(사용자 2026-12-20 14:55 KST 질문, 15:04 '타이핑칸도 동일하게. 제작진행해').
   // 왼쪽은 문제·정답과 그 아래 메모 칸·외우는 법 등, 오른쪽 판·칸은 왼쪽을 넘겨도 제자리. 타이핑은 정답 뒤 내 답안이 그 자리에.
   const hand = S.solve === 'hand', wr = c.writing && !c.revealed, mine = c.revealed ? myAnsHtml(c) + pastHtml(c) : '';
@@ -249,7 +271,7 @@ export function renderCard() {
     ${C.isCommon(q) ? `<div class="seg" role="group" aria-label="출제 출처">${['규칙형', '지침형'].map(x => `<button data-act="mode" data-mode="${x}" class="${c.mode === x ? 'on' : ''}" aria-pressed="${c.mode === x}">${x} 문제</button>`).join('')}</div>` : ''}
     ${C.isBlank(q) ? `<div class="seg" role="group" aria-label="빈칸 문항 풀이">${[['', '빈칸으로'], [C.SEN, '문장으로']].map(([v, t]) => { const on = (c.mode || '') === v; return `<button data-act="bmode" data-v="${v}" class="${on ? 'on' : ''}" aria-pressed="${on}">${t} 풀기</button>`; }).join('')}</div>` : ''}
     <h1 class="stem">${esc(C.stemOf(q, c.mode))}</h1>
-    ${C.isSen(q, c.mode) ? `<p class="sent"><b>주제</b>${esc(q.topic || '')}<small>지문 없이 줄마다 문장으로 써 보세요.</small></p>` : q.passage ? passageHtml(c, q) : ''}
+    ${C.isSen(q, c.mode) ? `<p class="sent"><b>주제</b>${esc(q.topic || '')}<small>지문 없이 줄마다 문장으로 써 보세요.${m.nsk ? ` 안 외움 ${m.nsk}줄은 빼고 써도 돼요.` : ''}</small></p>` : q.passage ? passageHtml(c, q) : ''}
     ${q.subs.length > 1 ? stepHtml(c, q, m) : ''}
     ${c.hint ? hintHtml(c, q, m) : ''}
     ${wp ? '' : pen}
@@ -277,11 +299,11 @@ export function renderBar() {
     b.innerHTML = `<div class="wrap wide2"><div class="bb"><button data-act="hint" class="sec"${c.hint >= 3 ? ' disabled' : ''}>${c.hint >= 3 ? '힌트 끝' : '힌트 ' + (c.hint + 1) + '/3'}</button><button data-act="memo" class="sec" aria-label="내 메모(M)">메모</button>
       <button data-act="rev" class="pri wide">정답 보기</button></div></div>`;
   } else if (!last) {
-    const m = C.subModel(q, c.si, c.mode);
+    const m = smod(c, q);
     b.innerHTML = `<div class="wrap wide2"><div class="bb">${c.ck?.[c.si] ? `<span class="cntl" id="bcnt">기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}</span>` : ''}<button data-act="memo" class="sec" aria-label="내 메모(M)">메모</button><button data-act="retry" class="sec" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">다시 풀기</button><button data-act="nx" class="pri wide">다음 물음</button></div></div>`;
   } else {
-    const bk = backEntry(c), dn = drillNow(), d = dn.d, inner = bk ? !!bk.inner : dn.inner, ck = C.checkTally(q, c.mode, c.checks, c.ck), re = !!c.first && Object.keys(c.first).length > 0;
-    const ck0 = re ? (f => C.checkTally(q, c.mode, f.checks, f.ck))(firstView(c)) : null;
+    const bk = backEntry(c), dn = drillNow(), d = dn.d, inner = bk ? !!bk.inner : dn.inner, ck = C.checkTally(q, c.mode, c.checks, c.ck, skOf(c)), re = !!c.first && Object.keys(c.first).length > 0;
+    const ck0 = re ? (f => C.checkTally(q, c.mode, f.checks, f.ck, skOf(c)))(firstView(c)) : null;
     const nRe = re ? Object.values(c.first).reduce((a, f) => a + f.n, 0) : 0;
     const lab = (ck ? '기억함 ' + ck.got + '/' + ck.need : inner ? (bk ? '반복 묶음 ' + bk.round + '회차' : '반복 묶음 ' + d.round + '/' + d.rounds + '회차') : bk ? '다시 고르기' : '언제 다시 볼까요?')
       + (re ? ' · 다시 ' + nRe + '번' + (ck0 ? '(처음 ' + ck0.got + '/' + ck0.need + ')' : '') : '') + (bk && !inner ? ' · 처음 고른 것 ' + C.pickLabel(bk.p) : '');
@@ -333,8 +355,26 @@ ACT.item = btn => {
   const c = S.card, id = btn.dataset.id, q = qOf(c.key);
   c.checks[id] = !c.checks[id]; (c.ck ||= {})[c.si] = true;
   btn.classList.toggle('on', c.checks[id]); btn.setAttribute('aria-pressed', c.checks[id]);
-  const m = C.subModel(q, c.si, c.mode), cnt = $('#cnt'); if (cnt) cnt.textContent = ansHead(c, m);
+  const m = smod(c, q), cnt = $('#cnt'); if (cnt) cnt.textContent = ansHead(c, m);
   renderBar(); saveSess();
+};
+/* 안 외울 항목 고르기(사용자 2026-12-28 '좋아 진행해'): 정답을 연 뒤 안내 줄의 단추로 켜고, 그동안 항목을 누르면 체크 대신 '안 외움'을 켜고 끈다.
+   누를 때마다 바로 저장(note.skip)하고 그 항목·셈만 바꿔 그린다(접어 둔 '다른 정답'이 닫히지 않게). '다 골랐어요'에서 카드 전체(힌트·지문 빈칸)를 다시 그린다. */
+ACT.skipPick = () => { const c = S.card; if (!c?.revealed) return; keepText(); c.skPick = c.si; renderCard(); saveSess(); };
+ACT.skipDone = () => { const c = S.card; if (!c) return; c.skPick = null; renderCard(); saveSess(); };
+ACT.skipT = btn => {
+  const c = S.card, q = c && qOf(c.key);
+  if (!q || !skPick(c) || !ready()) return;
+  const id = btn.dataset.id, it = C.subModel(q, c.si, c.mode).groups.flatMap(g => g.items).find(x => x.id === id);
+  if (!it) return;
+  const k = C.imKey(it), n0 = st.notes[c.key] || {}, sk = Object.assign({}, C.skipOf(n0) || {});
+  if (sk[k]) delete sk[k]; else sk[k] = 1;
+  putDoc('note', c.key, Object.assign({kw: [], memo: '', items: {}, side: 'a', pics: []}, n0, {key: c.key, no: q.no, skip: sk, at: Math.max(now(), (n0.at || 0) + 1)}));
+  const m = smod(c, q), it2 = m.groups.flatMap(g => g.items).find(x => x.id === id), n1 = st.notes[c.key];
+  btn.outerHTML = itemHtml(c, it2, false, n1 && {items: n1.items, kw: C.noteSub(n1, c.si).kw, ub: n1.ub}, true);
+  const cnt = $('#cnt'); if (cnt) cnt.textContent = ansHead(c, m);
+  $(`[data-act="skipT"][data-id="${CSS.escape(id)}"]`)?.focus({preventScroll: true});
+  renderBar();
 };
 /** 빈칸을 누르면 그 답, 다시 누르면 빈칸으로(사용자 2026-12-20 15:18 KST 질문, 15:20 '좋아 제작진행해'). 정답 연 뒤에는 그대로. 기록에는 안 남음. */
 ACT.peek = b => { if (S.card.revealed) return; keepText(); const id = b.dataset.bp; S.card.peek[id] = !S.card.peek[id]; renderCard(); };
@@ -383,7 +423,7 @@ export function reveal() {
   if (!q.passage) $('#ans')?.scrollIntoView({block: S.solve === 'hand' || document.body.classList.contains('wpad-on') ? 'nearest' : 'start'}); // 손글씨는 쓴 판이 보이게 조금만, 오른쪽 판 칸이면 문제가 보이게
 }
 export function nextSub() {
-  const c = S.card, q = qOf(c.key), m = C.subModel(q, c.si, c.mode);
+  const c = S.card, q = qOf(c.key), m = smod(c, q);
   c.subDone[c.si] = {got: Math.min(C.hitsOf(c.checks, m), m.req), req: m.req, ck: !!c.ck?.[c.si]};
   c.si++; c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = [];
   c.writing = S.solve === 'type' || c.writing;
@@ -399,7 +439,7 @@ export function choose(pick) {
   const {d, inner} = drillNow();
   if (!pick && !inner) return;
   const snap = backSnap(c), rec0 = st.recs[key] ? clone(st.recs[key]) : null; // '이전'으로 다시 고를 때 쓸 고르기 전 기록
-  const n = now(), ctx = {q, now: n, set: S.set, ck: C.checkTally(q, c.mode, c.checks, c.ck), hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || '', drill: d ? d.round : null};
+  const n = now(), ctx = {q, now: n, set: S.set, ck: C.checkTally(q, c.mode, c.checks, c.ck, skOf(c)), hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || '', drill: d ? d.round : null};
   const rec = inner ? C.applyRound(st.recs[key], ctx) : C.applyPick(st.recs[key], pick, ctx);
   putDoc('rec', key, rec);
   const p = inner ? null : rec.p, ents = [];
@@ -439,7 +479,7 @@ ACT.back = () => {
   if (S.card?.aiBusy) { toast('AI 채점이 끝난 뒤에 눌러 주세요.'); return; }
   if (s.backIdx == null) { keepText(); s.resume = {card: S.card ? backSnap(S.card, true) : null, qi: s.qi ?? null}; }
   s.backIdx = i;
-  S.card = Object.assign(clone(s.hist[i].card), {back: i, openedAt: now()});
+  S.card = Object.assign(clone(s.hist[i].card), {back: i, openedAt: now(), skPick: null});
   showCard();
 };
 /** 이전 화면을 끝내고 하던 문항(없으면 다음 문항이나 끝 화면)으로. */
@@ -458,7 +498,7 @@ function regrade(pick) {
   if (!e || e.key !== c.key || !q) { backResume(); return; }
   if (laterSame(s, i)) return;
   if (e.inner) pick = null; else if (!pick) return;
-  const n = now(), ctx = {q, now: n, set: S.set, ck: C.checkTally(q, c.mode, c.checks, c.ck), hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || '', drill: e.round};
+  const n = now(), ctx = {q, now: n, set: S.set, ck: C.checkTally(q, c.mode, c.checks, c.ck, skOf(c)), hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || '', drill: e.round};
   const rec = e.inner ? C.applyRound(e.rec0, ctx) : C.applyPick(e.rec0, pick, ctx);
   rec.at = Math.max(n, (st.recs[e.key]?.at || 0) + 1); // 늦은 쪽만 남김 규칙에 막히지 않게
   putDoc('rec', e.key, rec);
@@ -500,7 +540,7 @@ export function retry(all) {
   keepText();
   for (let si = all ? 0 : c.si; si <= c.si; si++) { keepFirst(c, si); clearSub(c, si); }
   if (all) { c.si = 0; c.subDone = []; }
-  c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = []; c.peek = {}; c.upeek = {};
+  c.revealed = false; c.hint = 0; c.aiMsg = ''; c.aiWrong = []; c.peek = {}; c.upeek = {}; c.skPick = null;
   c.writing = S.solve === 'type' || c.writing;
   renderCard(); window.scrollTo(0, 0);
   if (c.writing) $('#ta')?.focus(); // 안내 띄우지 않음(사용자 2026-12-18: 누를 때마다 카드를 가림, 다시 푼 것은 막대 머리 '다시 N번'에 보임)
@@ -513,8 +553,10 @@ async function aiGrade() {
   const c = S.card, q = qOf(c.key); keepText();
   const text = c.texts[c.si] || '';
   if (!text.trim()) { c.aiMsg = '먼저 답을 써 주세요.'; renderCard(); return; }
-  const m = C.subModel(q, c.si, c.mode);
-  const prompt = buildPrompt({stem: C.stemOf(q, c.mode), label: m.label, subq: q.subs.length > 1 || m.q ? m.q : '', items: m.rel, req: m.req, n: m.n, text, sen: !!m.sen});
+  const m = smod(c, q);
+  if (!m.rel.length) { c.aiMsg = '모두 안 외움이라 채점할 항목이 없어요.'; renderCard(); return; }
+  // '안 외움' 항목은 채점 항목에서 빼고 '안 써도 되는 항목'으로 알려 준다(썼어도 틀린 말로 보지 않게)
+  const prompt = buildPrompt({stem: C.stemOf(q, c.mode), label: m.label, subq: q.subs.length > 1 || m.q ? m.q : '', items: m.rel, req: m.req, n: m.n, text, sen: !!m.sen, opt: m.all.filter(it => it.sk)});
   c.aiBusy = true; c.aiFell = ''; c.aiMsg = 'AI가 채점하는 중이에요.'; renderCard();
   try {
     const {res, used, fell} = await gradeAiAuto({key: S.set.aiKey, model: S.set.aiModel, fallback: S.set.aiFallback, prompt});

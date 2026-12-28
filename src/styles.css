@@ -171,6 +171,16 @@ textarea:focus,input:focus,select:focus{outline:2px solid var(--com);outline-off
 mark{background:var(--hlbg);color:inherit;border-radius:3px;padding:0 1px;box-shadow:inset 0 -2px 0 var(--hl)}
 details.grp>summary{cursor:pointer;font-size:.875rem;font-weight:700;color:var(--mute);min-height:44px;display:flex;align-items:center}
 .dim .it{opacity:.62;cursor:default}
+/* 안 외움(2026-12-28): 그 자리에 회색 + 꼬리표, 고르기 중엔 점선 테두리 */
+.it.sk{opacity:.55;cursor:default;border-style:dashed}.it.sk .ck{border-style:dashed}
+.tx b.skt{display:inline-block;font-size:.6875rem;font-weight:700;color:var(--mute);border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:1px;white-space:nowrap}
+.it.pk{cursor:pointer;border-style:dashed;border-color:var(--com)}.it.pk.sk{opacity:.7}
+.it.pk.sk .ck{background:var(--mute);border-color:var(--mute);border-style:solid}
+.it.pk.sk .ck::after{content:"";width:10px;height:2.5px;border-radius:2px;background:var(--bg)}
+.tap .lnk{font-size:.8125rem;min-height:36px;padding:0 4px}
+.tap.skp{color:var(--ink);background:var(--panel);border-radius:10px;padding:4px 4px 4px 10px}
+.bl.sk{background:transparent;border-bottom:2px dashed var(--mute);color:var(--mute);font-weight:600}.bl.sk.open{background:var(--panel)}
+.bl.sk small{font-size:.6875rem;font-weight:600;margin-left:2px}
 .none{font-size:.875rem;color:var(--mute);margin:4px 0}
 .aib{background:var(--panel);border-radius:12px;padding:8px 14px;margin:10px 0;font-size:.9375rem}
 .aib p{margin:6px 0}.aib ul{margin:4px 0;padding-left:1.2em}

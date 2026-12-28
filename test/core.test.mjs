@@ -649,3 +649,51 @@ test('함께 볼 조문 원문(2026-12-27): 설명 줄마다 원문, 제N조의M
   assert.deepEqual(C.lkoOf(null, no, li), []); assert.deepEqual(C.lkoOf(L, 'X-없음', 0), []);
   assert.deepEqual(C.lkoOf({t: {}, q: {[no]: [[0, '없는열쇠']]}}, no, 0), []);
 });
+
+test('안 외움(2026-12-28): 표시한 항목은 그대로 보이고 기억함 셈·놓친 항목·N가지·AI 채점에서만 빠짐, 다시 불러와도 이어짐', async () => {
+  const k = it => C.imKey(it);
+  // 1) 보통 문항: 셀 항목(rel)에서 빠지고 groups·all에는 sk를 달고 남음
+  const qn = QS.find(q => !C.isCommon(q) && !C.isBlank(q) && !q.subs[0].n && (q.subs[0].answer || []).length >= 3);
+  const m0 = C.subModel(qn, 0, null), it1 = m0.rel[1], s1 = {[k(it1)]: 1}, m1 = C.subModel(qn, 0, null, s1);
+  assert.equal(m1.rel.length, m0.rel.length - 1); assert.equal(m1.req, m0.req - 1); assert.equal(m1.nsk, 1); assert.equal(m1.n, 0);
+  assert.equal(m1.all.length, m0.rel.length); assert.ok(m1.groups[0].items[1].sk && !m1.rel.some(it => it.id === it1.id));
+  assert.equal(m0.nsk, 0); assert.ok(!m0.groups[0].items.some(it => it.sk), '표시 없으면 그대로');
+  assert.deepEqual(C.subModel(qn, 0, null, {}).rel.map(it => it.id), m0.rel.map(it => it.id));
+  // 셈: 다 체크해도 안 외움 항목은 기억함에 안 들어가고, 안 체크해도 놓친 항목에 안 쌓임
+  const all = Object.fromEntries(m0.rel.map(it => [it.id, true]));
+  assert.deepEqual(C.checkTally(qn, null, all, {0: true}, s1), {got: m0.req - 1, need: m0.req - 1, missed: []});
+  const t0 = C.checkTally(qn, null, {}, {0: true}, s1);
+  assert.ok(!t0.missed.includes(k(it1)) && t0.missed.length === m0.rel.length - 1);
+  assert.equal(C.checkTally(qn, null, {}, {0: true}).missed.length, m0.rel.length); // 표시가 없으면 예전 그대로
+  // 2) N가지만 쓰면 되는 문항: 남은 항목이 N보다 적어질 때만 req가 줄어듦
+  const qq = QS.find(q => !C.isCommon(q) && !C.isBlank(q) && q.subs[0].n && C.subModel(q, 0, null).rel.length >= q.subs[0].n + 1);
+  assert.ok(qq, 'N가지 문항 없음');
+  const mq = C.subModel(qq, 0, null), nN = mq.req, R = mq.rel;
+  assert.equal(C.subModel(qq, 0, null, {[k(R[0])]: 1}).req, nN);
+  const mA = C.subModel(qq, 0, null, Object.fromEntries(R.slice(0, R.length - nN + 1).map(it => [k(it), 1])));
+  assert.equal(mA.req, nN - 1); assert.equal(mA.n, 0);
+  // 3) 공통 문항: 공통 항목 표시는 규칙형·지침형(지침 문구로 보여도) 같은 항목
+  const qc = QS.find(q => C.isCommon(q) && q.subs[0].common?.some(a => a.tj));
+  const ci = qc.subs[0].common.findIndex(a => a.tj), kc = k(C.subModel(qc, 0, '규칙형').groups[0].items[ci]);
+  for (const md of ['규칙형', '지침형']) { const m = C.subModel(qc, 0, md, {[kc]: 1}); assert.ok(m.groups[0].items[ci].sk, md); assert.equal(m.nsk, 1, md); }
+  // 4) 빈칸 문항: 빈칸으로 풀 때는 빈칸 글자, 문장으로 풀 때는 줄
+  const qb = QS.find(q => C.isBlank(q) && q.passage.length >= 2), bi = C.subModel(qb, 0, null).rel[0], L = C.lineItems(qb);
+  assert.deepEqual([...C.skipLetters(qb, {[k(bi)]: 1})], [bi.t[0]]);
+  assert.equal(C.skipLetters(qb, null).size, 0); assert.equal(C.skipLetters(qn, s1).size, 0);
+  const ms = C.subModel(qb, 0, C.SEN, {[k(L[1])]: 1});
+  assert.equal(ms.req, L.length - 1); assert.ok(ms.rel.every(it => it.id !== L[1].id) && ms.groups[0].items[1].sk);
+  assert.equal(C.skipOf({skip: {[k(bi)]: 1}})[k(bi)], 1); assert.equal(C.skipOf({}), null); assert.equal(C.skipOf({skip: ['x']}), null); assert.equal(C.skipOf(null), null);
+  // 5) AI 채점 글: 안 외움 항목은 '안 써도 되는 항목'으로만, 없으면 예전 글 그대로
+  const {buildPrompt} = await import('../src/ai.js');
+  const P = o => buildPrompt(Object.assign({stem: 'S', label: '', subq: '', items: m1.rel, req: m1.req, n: 0, text: '답', sen: false}, o));
+  assert.ok(P({opt: [it1]}).includes('[안 써도 되는 항목]\n') && P({opt: [it1]}).includes('- ' + it1.t));
+  assert.ok(!P({}).includes('안 써도') && P({}).includes('\n\n[수험생 답]') && P({opt: []}) === P({}));
+  // 6) 문항 파일을 다시 불러와 띄어쓰기만 바뀐 항목은 표시 열쇠도 새 글로
+  const cp = o => JSON.parse(JSON.stringify(o)), cut = t => t.replace(/^(.{1,38}?\S) (?=\S)/, '$1');
+  const qm = QS.find(q => !C.isCommon(q) && !C.isBlank(q) && q.subs.length === 1 && q.subs[0].answer?.length >= 2 && cut(q.subs[0].answer[0].t).slice(0, 40) !== q.subs[0].answer[0].t.slice(0, 40));
+  const N = C.flatten(cp(bank)), nq = N.find(q => q.no === qm.no), t1 = qm.subs[0].answer[0].t;
+  nq.subs[0].answer[0].t = cut(t1);
+  const res = C.spaceMigrate(QS, N, {}, {[qm.key]: {key: qm.key, skip: {[t1.slice(0, 40)]: 1}, at: 10}}), NM = Object.fromEntries(res.notes);
+  assert.deepEqual(NM[qm.key].skip, {[cut(t1).slice(0, 40)]: 1}); assert.equal(NM[qm.key].at, 11); assert.ok(!('items' in NM[qm.key]));
+  assert.ok(C.subModel(nq, 0, null, NM[qm.key].skip).groups[0].items[0].sk, '새 글 항목에 표시가 이어짐');
+});

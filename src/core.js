@@ -112,13 +112,17 @@ export function mnemOf(q, si, mode) {
 export const hintKey = (q, si, mode) => isCommon(q) ? si + ':' + (mode || '규칙형') : String(si);
 export const subQ = (q, si, mode) => { const s = q.subs[si]; return (isAlt(q, mode) && s.alt_q) ? s.alt_q : s.q; };
 
-export function subModel(q, si, mode) {
+/**
+ * 물음 하나의 정답 모델. skip(note.skip, '안 외움' 표시한 항목 열쇠)을 주면 그 항목에 sk를 달고
+ * rel(셀 항목)·req·n에서 뺀다. all = 빼기 전 rel(첫 글자 힌트에서 괄호로 보임), nsk = 뺀 수.
+ */
+export function subModel(q, si, mode, skip) {
   const s = q.subs[si], groups = [];
-  let rel, req;
+  let rel, cap;
   if (isSen(q, mode)) { // 빈칸 문항을 문장으로: 지문 줄마다 한 항목(빈칸을 채운 글, 빈칸 자리는 parts로 굵게)
     const L = lineItems(q, si);
     groups.push({tag: 'ans', title: '정답', items: L});
-    return {label: s.label, q: '', groups, rel: L, req: L.length, n: 0, sen: true};
+    return skipped({label: s.label, q: '', groups, rel: L, sen: true}, Infinity, skip);
   }
   if (s.common) {
     const side = mode === '지침형' ? 'ji' : 'kyu', other = side === 'ji' ? 'kyu' : 'ji';
@@ -134,32 +138,48 @@ export function subModel(q, si, mode) {
     groups.push({tag: side, title: nm[side], items: K, none: s[side + '_none']});
     groups.push({tag: other, title: nm[other], items: O, dim: true, note: (other === 'ji' ? '지침형' : '규칙형') + '일 때 쓰는 항목'});
     rel = C.concat(K);
-    req = (isAlt(q, mode) && s.alt_n) ? Math.min(s.alt_n, rel.length) : (s.n ? Math.min(s.n, rel.length) : rel.length);
+    cap = (isAlt(q, mode) && s.alt_n) ? s.alt_n : (s.n || Infinity);
   } else {
     const A = (s.answer || []).map((a, k) => ({id: si + '-a-' + k, t: a.t, r: a.r}));
     const X = (s.extra || []).map((a, k) => ({id: si + '-x-' + k, t: a.t, r: a.r}));
     groups.push({tag: 'ans', title: '정답', items: A});
     if (X.length) groups.push({tag: 'ext', title: '다른 정답', items: X, fold: true});
     rel = s.n ? A.concat(X) : A;
-    req = s.n ? Math.min(s.n, rel.length) : rel.length;
+    cap = s.n || Infinity;
   }
-  // n: 정답 항목보다 적게 써도 될 때 그 수('N가지만 쓰면 됨'), 아니면 0
-  return {label: s.label, q: subQ(q, si, mode), groups, rel, req, n: req < rel.length ? req : 0};
+  return skipped({label: s.label, q: subQ(q, si, mode), groups, rel}, cap, skip);
 }
-/** 항목 메모·놓친 항목의 열쇠: 항목 글 앞 40자(공통 항목은 형과 상관없이 규칙 문구). */
+/** '안 외움' 항목을 빼고 req·n을 정한다. n: 셀 항목보다 적게 써도 될 때 그 수('N가지만 쓰면 됨'), 아니면 0. */
+function skipped(m, cap, skip) {
+  if (skip) for (const g of m.groups) for (const it of g.items) if (skip[imKey(it)]) it.sk = true;
+  const all = m.rel, rel = skip ? all.filter(it => !it.sk) : all, req = Math.min(cap, rel.length);
+  return Object.assign(m, {all, rel, req, n: req < rel.length ? req : 0, nsk: all.length - rel.length});
+}
+/** 항목 메모·놓친 항목·안 외움의 열쇠: 항목 글 앞 40자(공통 항목은 형과 상관없이 규칙 문구). */
 export const imKey = it => (it.k0 || it.t).slice(0, 40);
+/* ---------- 안 외움(사용자 2026-12-28 23:08 KST 질문 → 계획 → 23:14 '좋아 진행해') ----------
+   정답 항목(빈칸 문항은 빈칸, 문장으로 풀 때는 줄)에 '안 외워도 됨' 표시. 지우지 않고 회색으로 보이며 기억함 셈·놓친 항목·AI 채점에서만 빠진다.
+   note.skip = {항목 열쇠(imKey): 1}. 열쇠가 항목 메모와 같아 공통 항목은 형과 상관없이 하나이고, 문항 파일을 다시 불러와도 spaceMigrate가 옮긴다. */
+export const skipOf = n => (n && n.skip && typeof n.skip === 'object' && !Array.isArray(n.skip)) ? n.skip : null;
+/** 빈칸 문항에서 '안 외움'인 빈칸 글자(빈칸 항목 'ㄱ: 답'의 열쇠가 skip에 있으면). 지문 빈칸을 회색으로 그릴 때 쓴다. */
+export function skipLetters(q, skip) {
+  const out = new Set();
+  if (!skip || !isBlank(q)) return out;
+  for (const a of q.subs?.[0]?.answer || []) { const m = /^([ㄱ-ㅎ])\s*:/.exec(a.t); if (m && skip[imKey(a)]) out.add(m[1]); }
+  return out;
+}
 /* ---------- 체크(선택) ---------- */
 export const hitsOf = (checks, m) => m.rel.filter(it => checks[it.id]).length;
 /**
  * 체크한 물음만 센 기억함과 놓친 항목(앞 40자). ck: {물음 번호: true}(항목을 눌렀거나 AI 채점한 물음).
- * 체크한 물음이 없으면 null: 고른 시간만 기록하고 놓친 항목은 세지 않는다.
+ * 체크한 물음이 없으면 null: 고른 시간만 기록하고 놓친 항목은 세지 않는다. skip: '안 외움' 항목은 셈과 놓친 항목에서 뺀다.
  */
-export function checkTally(q, mode, checks, ck) {
+export function checkTally(q, mode, checks, ck, skip) {
   let need = 0, got = 0;
   const missed = [];
   for (let si = 0; si < q.subs.length; si++) {
     if (!ck?.[si]) continue;
-    const m = subModel(q, si, mode);
+    const m = subModel(q, si, mode, skip);
     need += m.req; got += Math.min(hitsOf(checks, m), m.req);
     for (const it of m.rel.slice(0, 40)) if (!checks[it.id]) missed.push(imKey(it));
   }
@@ -531,8 +551,8 @@ export function spaceMigrate(oqs, nqs, recs, notes) {
       const miss = rekey(r.miss, km), mv = sp && r.fp === ofp;
       if (miss || mv) R.push([nq.key, Object.assign({}, r, miss ? {miss} : {}, mv ? {fp: nfp} : {}, {at: (r.at || 0) + 1})]);
     }
-    const n = notes?.[nq.key], items = rekey(n?.items, km);
-    if (items) N.push([nq.key, Object.assign({}, n, {items, at: (n.at || 0) + 1})]);
+    const n = notes?.[nq.key], items = rekey(n?.items, km), skip = rekey(skipOf(n), km);
+    if (items || skip) N.push([nq.key, Object.assign({}, n, items ? {items} : {}, skip ? {skip} : {}, {at: (n.at || 0) + 1})]);
   }
   return {recs: R, notes: N, spaced};
 }
