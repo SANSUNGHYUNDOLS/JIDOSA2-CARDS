@@ -214,6 +214,7 @@ function histEntry(today, ctx) {
 function baseRec(rec0, ctx) {
   const {q, now} = ctx, r = Object.assign({}, rec0 || {});
   for (const k of ['v', 'drillDay', 'drillBase', 'fixIv', 'ivMul', 'steps']) delete r[k]; // 옛 판정·간격 칸
+  delete r.pass; // 패스 표시는 그 문항을 풀면 없어짐(2026-12-29)
   r.key = q.key || keyOf(q.no); r.no = q.no; r.at = now; r.mode = ctx.mode || '';
   const fp = fpOf(q);
   const miss = (rec0?.fp && rec0.fp !== fp) ? {} : Object.assign({}, rec0?.miss || {});
@@ -255,10 +256,11 @@ export function applyRound(rec0, ctx) {
  * 골라 보기 묶음 순서(사용자 요청 2026-12-14: 나갔다 다시 풀면 이어서). 오늘(하루 시작 기준) 이미 본 문항은 맨 뒤로 보내고,
  * 그 안에서는 먼저 본 것부터(기록 at). 나머지는 고른 순서 그대로. moved = 뒤로 보낸 수.
  */
-export function resumeOrder(keys, recs, today) {
-  const seen = k => (recs[k]?.hist || []).some(h => h.d === today);
-  const rest = keys.filter(k => !seen(k)), done = keys.filter(seen).sort((x, y) => (recs[x]?.at || 0) - (recs[y]?.at || 0));
-  return {keys: [...rest, ...done], moved: done.length};
+export function resumeOrder(keys, recs, today, ds = 0) {
+  const seen = k => (recs[k]?.hist || []).some(h => h.d === today), pas = k => !seen(k) && passedOn(recs[k], today, ds);
+  const rest = keys.filter(k => !seen(k) && !pas(k)), done = keys.filter(seen).sort((x, y) => (recs[x]?.at || 0) - (recs[y]?.at || 0));
+  const passed = keys.filter(pas).sort((x, y) => recs[x].pass - recs[y].pass); // 오늘 패스한 문항(2026-12-29): 안 본 것 다음, 본 것 앞
+  return {keys: [...rest, ...passed, ...done], moved: done.length, passed: passed.length};
 }
 /* ---------- 회독(사용자 결정 2026-12-17: 공부한 날로 하루 한 번만 세고, 현황은 10회독까지) ---------- */
 export const ROUNDS = 10;
@@ -460,7 +462,8 @@ export function roundLeft(qs, recs, n) {
   const D = new Map();
   for (const q of qs) { const x = daysOf(recs[q.key]); if (x.nd < n) D.set(q, x); }
   const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-  return [...D.keys()].sort((a, b) => { const x = D.get(a), y = D.get(b); return x.nd - y.nd || cmp(x.ld, y.ld) || (a.order ?? 9999) - (b.order ?? 9999); });
+  const P = q => recs[q.key]?.pass ? 1 : 0; // 패스한 문항은 맨 뒤(2026-12-29): 다음에 같은 문항부터 다시 나오지 않게
+  return [...D.keys()].sort((a, b) => { const x = D.get(a), y = D.get(b); return P(a) - P(b) || x.nd - y.nd || cmp(x.ld, y.ld) || (a.order ?? 9999) - (b.order ?? 9999); });
 }
 /** 오늘 공부한 문항인가(시간을 골랐거나 반복 묶음 회차를 함). */
 export const studiedOn = (rec, day) => (rec?.hist || []).some(h => h.d === day);
@@ -598,12 +601,20 @@ export function buildToday(qs, recs, set, now, drill) {
     for (let i = news.length - 1; i >= 0; i--) if (pk.has(news[i].key)) news.splice(i, 1);
     dayDue.push(...pick);
   }
-  const newLeft = Math.max(0, set.newPerDay - newToday);
+  const newLeft = Math.max(0, set.newPerDay - newToday), nw = news.slice(0, newLeft);
+  // 오늘 패스한 문항(2026-12-29 사용자 결정): 기록은 그대로 두고 남은 복습·새 문항·앞당길 문항을 다 본 뒤 패스한 순서대로.
+  // 새 문항은 그날 몫(nw) 안에서만 뒤로 가서 다른 새 문항이 대신 늘지 않는다. 아직 때가 안 된 문항(later)은 그대로 기다린다.
+  const passed = [];
+  for (const L of [stepDue, dayDue, nw, ahead]) for (let i = L.length - 1; i >= 0; i--) if (passedOn(recs[L[i].key], today, ds)) passed.push(...L.splice(i, 1));
+  passed.sort(by(q => recs[q.key].pass, OR));
   const nexts = [...ahead, ...later].map(DA);
-  return {today, stepDue, dayDue, news: news.slice(0, newLeft), newAll: news.length, ahead, later, nextAt: nexts.length ? Math.min(...nexts) : 0, newToday, finalOn, finalN, drill: dr};
+  return {today, stepDue, dayDue, news: nw, newAll: news.length, ahead, later, passed, nextAt: nexts.length ? Math.min(...nexts) : 0, newToday, finalOn, finalN, drill: dr};
 }
-/** 낼 순서: 때가 된 분·시간 단위 문항 → 날 단위 복습 → 새 문항 → 앞당길 분·시간 단위 문항. */
-export const pickNext = t => t.stepDue[0] || t.dayDue[0] || t.news[0] || t.ahead[0] || null;
+/** 그날(하루 시작 기준) 패스한 문항인가. pass = 패스를 누른 시각(ms), 시간을 고르면 지워진다. */
+export const passedOn = (r, day, ds) => !!(r?.pass && dayOf(r.pass, ds) === day);
+/** 낼 순서: 때가 된 분·시간 단위 문항 → 날 단위 복습 → 새 문항 → 앞당길 분·시간 단위 문항 → 오늘 패스한 문항. */
+export const liveNext = t => t.stepDue[0] || t.dayDue[0] || t.news[0] || t.ahead[0] || null;
+export const pickNext = t => liveNext(t) || t.passed?.[0] || null;
 
 /** 오늘 반복 묶음: 한 문항을 마친 뒤의 묶음 문서(null이면 지운다). */
 export function drillAfter(drill, key, now) {

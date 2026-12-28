@@ -6,7 +6,7 @@ import {now} from './clock.js';
 import {startPick, startDrill, openOne} from './card.js';
 import {bankMsg} from './today.js';
 
-const PRESETS = [['', '전체'], ['round', '회독 남은 문항'], ['d0', '오늘 본 문항'], ['d1', '어제 본 문항'], ['d2', '그제 본 문항'], ['conf', '헷갈렸던 문항'], ['miss', '오늘 놓친 것만'], ['memo', '내 메모·고친 힌트가 있는 문항'], ['wrong', '틀린 곳이 있는 내 답안']];
+const PRESETS = [['', '전체'], ['round', '회독 남은 문항'], ['d0', '오늘 본 문항'], ['d1', '어제 본 문항'], ['d2', '그제 본 문항'], ['pass', '패스한 문항'], ['conf', '헷갈렸던 문항'], ['miss', '오늘 놓친 것만'], ['memo', '내 메모·고친 힌트가 있는 문항'], ['wrong', '틀린 곳이 있는 내 답안']];
 const F = {grade: ['S', 'A', 'B', 'C'], core: ['핵심', '심화'], qtype: ['단답형', '단답형(빈칸)', '논술형'], kind: ['규칙', '지침', '공통', '법령', '고시']};
 const FN = {grade: '등급', core: '핵심/심화', qtype: '유형', kind: '출처'};
 const qtName = t => t === '단답형' ? '단답' : t === '단답형(빈칸)' ? '빈칸' : '논술';
@@ -28,6 +28,7 @@ export function filtered() {
     if (dk && !seenOn(r, C.addDays(td, -dk[1]))) return false; // 오늘·어제·그제 본 문항
     if (p.preset === 'conf') { const x = C.dayFirstPick(r); if (x == null || x >= 1440) return false; } // 마지막 공부한 날 처음 고른 시간이 1일 미만
     if (p.preset === 'miss' && !(r?.hist || []).some(h => h.d === td && h.need > 0 && h.got < h.need)) return false; // 오늘 체크에서 놓친 항목이 있음
+    if (p.preset === 'pass' && !r?.pass) return false; // 패스하고 아직 안 푼 문항(2026-12-29)
     if (p.preset === 'memo' && !hasNote(st.notes[q.key])) return false;
     if (p.preset === 'wrong' && !C.hasWrong(st.ans[q.key])) return false;
     if (f.ch.length && !f.ch.includes(q.ch.n)) return false;
@@ -41,7 +42,7 @@ export function filtered() {
     if (tx && !((q.topic || '') + ' ' + q.no + ' ' + (q.stem || '')).toLowerCase().includes(tx)) return false;
     return true;
   });
-  return rk ? L.sort((a, b) => rk.get(a.key) - rk.get(b.key)) : L;
+  return rk ? L.sort((a, b) => rk.get(a.key) - rk.get(b.key)) : p.preset === 'pass' ? L.sort((a, b) => st.recs[a.key].pass - st.recs[b.key].pass) : L; // 패스한 순서
 }
 const chosen = () => filtered().filter(q => !S.pick.off[q.key]);
 
@@ -52,6 +53,7 @@ export function renderPick() {
   const rn = roundPick(), auto = C.roundAuto(st.qs, st.recs), rset = roundSet();
   const cnt = k => {
     if (k === 'round') return ' <span class="cn">' + C.roundLeft(st.qs, st.recs, rn).length + '</span>';
+    if (k === 'pass') return ' <span class="cn">' + st.qs.filter(q => st.recs[q.key]?.pass).length + '</span>';
     const m = /^d([0-2])$/.exec(k); if (!m) return ''; const d = C.addDays(td, -m[1]); return ' <span class="cn">' + st.qs.filter(q => seenOn(st.recs[q.key], d)).length + '</span>'; };
   const rrow = p.preset === 'round' ? `<div class="row rsel"><label class="note" for="pround">몇 회독</label><select id="pround" data-chg="pround"><option value="auto"${rset === 'auto' ? ' selected' : ''}>자동(지금 ${auto}회독)</option>${Array.from({length: C.ROUNDS}, (_, i) => `<option value="${i + 1}"${rset !== 'auto' && rn === i + 1 ? ' selected' : ''}>${i + 1}회독</option>`).join('')}</select></div>
     <p class="note">${rn}회독을 아직 안 한 문항이에요. 회독이 적은 것, 오래 안 본 것, 회독 순서(최신 시행·핵심·심화) 차례로 나와요.</p>` : '';
@@ -79,7 +81,7 @@ function updateList() {
   el.innerHTML = L.map(q => {
     const r = st.recs[q.key], r3 = C.daysOf(r).rd, on = !S.pick.off[q.key];
     const cells = [0, 1, 2].map(i => { const x = C.pOf(r3[i]); return x != null ? `<i class="v b-${C.bucketOf(x)}">${esc(C.pickLabel(x))}</i>` : '<i class="v">–</i>'; }).join('');
-    const due = (rk && C.daysOf(r).nd ? C.daysOf(r).nd + '회독 함 · ' : '') + (C.isNewRec(r) ? '새 문항' : r.pause ? '쉬는 중' : (r.due || '').slice(5).replace('-', '.') + ' 복습');
+    const due = (rk && C.daysOf(r).nd ? C.daysOf(r).nd + '회독 함 · ' : '') + (C.isNewRec(r) ? '새 문항' : r.pause ? '쉬는 중' : (r.due || '').slice(5).replace('-', '.') + ' 복습') + (r?.pass ? ' · ' + C.dayOf(r.pass, S.set.dayStart).slice(5).replace('-', '.') + ' 패스' : '');
     return `<li><input type="checkbox" class="ck2" data-chg="pon" data-key="${esc(q.key)}"${on ? ' checked' : ''} aria-label="고르기"><span class="ty">${typeName(q)}</span><button class="tt" data-act="pone" data-key="${esc(q.key)}"><b>${esc(q.topic)}</b><small>${esc(q.no)} · ${esc(due)}</small></button><div class="rd" aria-label="1·2·3회독">${cells}</div></li>`;
   }).join('') || '<li><span></span><span class="note">조건에 맞는 문항이 없어요.</span><span></span></li>';
   $('#pcount').textContent = L.length + '문항 중 ' + n + '개 고름';
@@ -98,7 +100,7 @@ CHG.pround = el => { pref.set('pickRound', el.value === 'auto' ? 'auto' : +el.va
 CHG.pgong = el => { S.pick.f.gong = el.value; S.pick.off = {}; updateList(); };
 CHG.pch = el => { const n = +el.dataset.n, a = S.pick.f.ch, i = a.indexOf(n); if (el.checked && i < 0) a.push(n); if (!el.checked && i >= 0) a.splice(i, 1); const c = $('#chn'); if (c) c.textContent = a.length ? a.length + '개 고름' : '전체'; S.pick.off = {}; updateList(); };
 CHG.pon = el => { if (el.checked) delete S.pick.off[el.dataset.key]; else S.pick.off[el.dataset.key] = true; const n = chosen().length; $('#pcount').textContent = filtered().length + '문항 중 ' + n + '개 고름'; const b = $('#pgo'); if (b) { b.textContent = n + '문항 풀기'; b.disabled = !n; } };
-ACT.pgo = () => { const L = chosen(); if (L.length) startPick(L.map(q => q.key), /^(d[0-2]|round)$/.test(S.pick.preset) ? presetName(S.pick.preset) : undefined); };
+ACT.pgo = () => { const L = chosen(); if (L.length) startPick(L.map(q => q.key), /^(d[0-2]|round|pass)$/.test(S.pick.preset) ? presetName(S.pick.preset) : undefined); };
 /** 오늘 화면 회독 현황의 N회독 줄을 누름: 그 회독 남은 문항을 골라 보기로(지금 하는 회독이면 자동). */
 ACT.pickRound = b => {
   const n = +b.dataset.n; if (!qsReady() || !n) return;

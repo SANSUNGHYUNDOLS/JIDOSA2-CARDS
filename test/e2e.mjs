@@ -1194,8 +1194,16 @@ await step('25. 메모 자리: 카드 위 [나가기][지도][⋯][가](메모 �
   const hd = await J(pA, () => [...document.querySelectorAll('header.top button')].map(b => b.dataset.act).join());
   assert(hd === 'go,mapGo,sched,fs', '카드 위 ' + hd);
   await pA.click('[data-act=rev]'); await pA.waitForSelector('.ans');
-  const b1 = await J(pA, () => [...document.querySelectorAll('#bar .bb button')].map(b => b.dataset.act).join());
-  assert(b1 === 'memo,retry,nx', '남은 물음 막대 ' + b1);
+  const BB = () => J(pA, () => { const bb = document.querySelector('#bar .bb'), bs = [...bb.querySelectorAll('button')], r = bs.map(b => b.getBoundingClientRect());
+    const lines = el => { const g = document.createRange(); g.selectNodeContents(el); return new Set([...g.getClientRects()].map(x => Math.round(x.top))).size; };
+    return {acts: bs.map(b => b.dataset.act).join(), over: bb.scrollWidth > bb.clientWidth + 1 || r.some(x => x.right > innerWidth + 0.5), lines: bs.map(lines), cnt: document.querySelector('#bar .sug #bcnt')?.textContent || ''}; });
+  const b1 = await BB();
+  assert(b1.acts === 'memo,retry,pass,nx' && !b1.over && b1.lines.every(n => n === 1) && !b1.cnt, '남은 물음 막대 ' + JSON.stringify(b1)); // 패스(2026-12-29)는 다음 물음 왼쪽
+  await tap(pA, (await shownItems(pA))[0]); await pA.waitForSelector('#bar .sug #bcnt'); // 체크하면 기억함 셈은 단추 줄 위 한 줄
+  const b2 = await BB();
+  assert(b2.acts === b1.acts && !b2.over && b2.lines.every(n => n === 1) && /^기억함 1\//.test(b2.cnt), '셈 줄 ' + JSON.stringify(b2));
+  await pA.screenshot({path: OUT + '/e25-part-360.png'});
+  await tap(pA, (await shownItems(pA))[0]); // 체크 풀기
   await tap(pA, '#bar [data-act=memo]'); await waitFor(pA, () => window.__jd.S.sheet === 'memo'); await closeMemo();
   for (let si = 1; si < qM2.subs.length; si++) {
     await tap(pA, '#bar [data-act=nx]'); await waitFor(pA, s => window.__jd.S.card.si === s && !window.__jd.S.card.revealed, si);
@@ -1683,6 +1691,90 @@ await step('33. 안 외움: 정답 뒤 안 외울 항목 고르기, 그 자리�
   const sent = await J(pA, () => document.querySelector('.sent small')?.textContent || '');
   assert(head2 === `기억함 0/${qB.passage.length - 1} · 안 외움 1` && /안 외움 1줄은 빼고 써도 돼요/.test(sent), '문장 ' + JSON.stringify([head2, sent]));
   return `${qS.no}: 고르기 ${pk}개 중 1개 → "${head1}", 기록 ${h.got}/${h.need}, 놓친 항목 ${mk.length}개 / ${qB.no}: 회색 빈칸 ${bl.length}곳, 문장 "${head2}"`;
+});
+
+await step('34. 패스: 시간 단추 맨 왼쪽(폰은 두 줄 높이로 10분 왼쪽, 한 줄이면 10분 앞), 누르면 기록 없이 묶음 맨 뒤, 되돌리기, 키 P, 패스한 것만 남으면 끝 화면에서 다시 보기, 풀면 표시 없어짐, 앞 물음은 다음 물음 왼쪽, 골라 보기 묶음, 오늘 공부는 맨 뒤(2026-12-29)', async () => {
+  await pA.setViewport({width: 412, height: 900});
+  const one = q => q.qtype === '단답형' && q.kind !== '공통' && q.subs.length === 1;
+  const q1 = take(one), q2 = take(one), q3 = take(one), K = [q1.key, q2.key, q3.key], r1 = await rec(pA, q1.key);
+  const at = k => waitFor(pA, k => window.__jd.S.card?.key === k, k);
+  await J(pA, ks => window.__jd.card.startPick(ks, '패스 시험'), K);
+  await at(q1.key); await cardReady(pA);
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('#bar .tb.wp .tpass');
+  const L = () => J(pA, () => { const R = s => { const r = document.querySelector('#bar ' + s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
+    return {first: document.querySelector('#bar .tb').firstElementChild.classList.contains('tpass'), p: R('.tpass'), m10: R('[data-act=pick][data-i="0"]'), d1: R('[data-act=pick][data-i="4"]')}; });
+  const a = await L(); // 폰: 맨 왼쪽 칸 두 줄 높이, 위 줄 1일과 같은 높이에서 시작, 10분은 바로 오른쪽 아래 줄
+  assert(a.first && Math.abs(a.p[1] - a.d1[1]) < 2 && Math.abs(a.p[3] - a.m10[3]) < 2 && a.m10[1] > a.d1[3] && Math.abs(a.m10[0] - a.p[2] - 8) < 2, '폰 자리 ' + JSON.stringify(a));
+  await pA.screenshot({path: OUT + '/e34-pass-412.png'});
+  await pA.setViewport({width: 700, height: 900}); await sleep(250);
+  const b = await L(); // 한 줄: 10분 바로 앞
+  assert(Math.abs(b.p[1] - b.m10[1]) < 2 && Math.abs(b.m10[0] - b.p[2] - 8) < 2, '한 줄 자리 ' + JSON.stringify(b));
+  await pA.screenshot({path: OUT + '/e34-pass-700.png'});
+  await pA.setViewport({width: 412, height: 900}); await sleep(250);
+  // 누르면: 회독·기록은 그대로, pass 시각만, 묶음 맨 뒤로
+  await tap(pA, '#bar [data-act=pass]'); await at(q2.key); await cardReady(pA);
+  const p1 = await rec(pA, q1.key), s1 = await J(pA, () => ({keys: window.__jd.S.sess.keys, qi: window.__jd.S.sess.qi, done: window.__jd.S.sess.done.length}));
+  assert(p1?.pass > 0 && (p1.reps || 0) === (r1?.reps || 0) && JSON.stringify(p1.hist || []) === JSON.stringify(r1?.hist || []), '패스 기록 ' + JSON.stringify([r1, p1]));
+  assert(JSON.stringify(s1.keys) === JSON.stringify([q2.key, q3.key, q1.key]) && s1.qi === 0 && s1.done === 0, '순서 ' + JSON.stringify(s1));
+  const ts = await J(pA, () => { const t = document.getElementById('toast'); return {txt: t?.textContent, act: !!t?.querySelector('.tact'), hid: t?.hidden}; });
+  assert(ts.act && !ts.hid && /^패스했어요/.test(ts.txt), '안내 ' + JSON.stringify(ts));
+  await pA.screenshot({path: OUT + '/e34-toast-412.png'});
+  // 되돌리기: 기록·순서·카드(정답 연 채로)
+  await tap(pA, '#toast .tact');
+  await waitFor(pA, k => window.__jd.S.card?.key === k && window.__jd.S.card.revealed && document.querySelector('#bar .tpass'), q1.key);
+  await waitFor(pA, () => window.__jd.store.pending() === 0);
+  const u1 = await rec(pA, q1.key), s2 = await J(pA, () => window.__jd.S.sess.keys);
+  assert(!u1?.pass && (u1?.reps || 0) === (r1?.reps || 0) && JSON.stringify(s2) === JSON.stringify(K), '되돌리기 ' + JSON.stringify([u1, s2]));
+  // 키 P로 다시 패스 → 둘째·셋째를 풀면 패스한 첫째가 맨 뒤에서 나옴(다음 정답을 열면 안내는 닫힘)
+  await J(pA, () => document.activeElement?.blur?.()); await pA.keyboard.press('p');
+  let th = null;
+  for (const k of [q2.key, q3.key]) { await at(k); await cardReady(pA); await tap(pA, '#bar [data-act=rev]'); if (th === null) th = await J(pA, () => document.getElementById('toast')?.hidden); await tap(pA, '#bar ' + pickSel('1일')); }
+  await at(q1.key); await cardReady(pA);
+  // 패스한 것만 남았을 때 또 패스: 바로 다시 내지 않고 끝 화면
+  await tap(pA, '#bar [data-act=rev]'); await tap(pA, '#bar [data-act=pass]');
+  await waitFor(pA, () => window.__jd.S.view === 'end');
+  const e1 = await J(pA, () => [document.getElementById('endh')?.textContent, !!document.querySelector('[data-act=passAgain]')]);
+  assert(th === true && e1[0] === '패스한 문항만 남았어요' && e1[1], '끝 화면 ' + JSON.stringify([th, e1]));
+  await pA.screenshot({path: OUT + '/e34-end-412.png'});
+  await press(pA, '[data-act=passAgain]'); await at(q1.key); await cardReady(pA);
+  await tap(pA, '#bar [data-act=rev]'); await tap(pA, '#bar ' + pickSel('1일'));
+  await waitFor(pA, () => window.__jd.S.view === 'end');
+  await waitFor(pA, k => window.__jd.st.recs[k]?.reps > 0 && window.__jd.store.pending() === 0, q1.key);
+  const f1 = await rec(pA, q1.key), e2 = await J(pA, () => document.getElementById('endh')?.textContent);
+  assert(!('pass' in f1) && f1.reps === (r1?.reps || 0) + 1 && e2 === '고른 문항을 다 풀었어요', '푼 뒤 ' + JSON.stringify([f1.pass, f1.reps, e2]));
+  // 여러 물음: 앞 물음은 '다음 물음' 바로 왼쪽, 앞 물음에서 패스해도 문항째로
+  const qM = take(q => q.subs.length >= 2 && q.qtype !== '단답형(빈칸)');
+  await open(pA, qM.key); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('#bar [data-act=nx]');
+  const mo = await J(pA, () => [...document.querySelectorAll('#bar .bb button')].map(b => b.dataset.act));
+  assert(mo.includes('pass') && mo.indexOf('pass') === mo.indexOf('nx') - 1, '앞 물음 ' + JSON.stringify(mo));
+  await pA.screenshot({path: OUT + '/e34-part-412.png'});
+  await tap(pA, '#bar [data-act=pass]'); await waitFor(pA, () => window.__jd.S.view === 'end');
+  await waitFor(pA, k => window.__jd.st.recs[k]?.pass > 0, qM.key);
+  // 골라 보기 '패스한 문항'
+  await J(pA, () => { window.__jd.S.pick = {preset: 'pass', f: {ch: [], grade: [], core: [], qtype: [], kind: [], gong: '', star: false, latest: false}, text: '', off: {}}; });
+  await go(pA, '#pick'); await pA.waitForSelector('#plist li');
+  const pl = await J(pA, () => ({cn: document.querySelector('[data-act=pp][data-v=pass] .cn')?.textContent, on: document.querySelector('[data-act=pp][data-v=pass]')?.classList.contains('on'), rows: [...document.querySelectorAll('#plist li small')].map(e => e.textContent)}));
+  const nP = await J(pA, () => window.__jd.st.qs.filter(q => window.__jd.st.recs[q.key]?.pass).length);
+  assert(pl.on && +pl.cn === nP && pl.rows.length === nP && pl.rows.some(t => t.startsWith(qM.no) && /패스$/.test(t)), '골라 보기 ' + JSON.stringify([pl, nP]));
+  // 오늘 공부: 패스한 문항은 오늘 맨 뒤(passed), 되돌리면 제자리
+  await J(pA, () => window.__jd.card.startToday());
+  await waitFor(pA, () => window.__jd.S.view === 'end' || (window.__jd.S.view === 'card' && window.__jd.S.card));
+  let tn = '오늘 할 문항 없음';
+  if (await J(pA, () => window.__jd.S.view === 'card')) {
+    await cardReady(pA);
+    const x = await J(pA, () => window.__jd.S.card.key);
+    await tap(pA, '#bar [data-act=rev]'); await tap(pA, '#bar [data-act=pass]');
+    await waitFor(pA, k => (window.__jd.S.view === 'card' && window.__jd.S.card?.key !== k) || window.__jd.S.view === 'end', x);
+    const TQ = k => J(pA, k => { const {C, st, S} = window.__jd, n = window.CLAUDE_STUB_NOW ? window.CLAUDE_STUB_NOW() : Date.now(), t = C.buildToday(st.qs, st.recs, S.set, n, st.drill);
+      return {passed: t.passed.map(q => q.key), live: C.liveNext(t)?.key || null, cur: S.card?.key || null, view: S.view, end: document.getElementById('endh')?.textContent || ''}; }, k);
+    const t1 = await TQ(x);
+    assert(t1.passed.includes(x) && t1.live !== x && t1.cur !== x && (t1.view === 'card' || t1.end === '패스한 문항만 남았어요'), '오늘 패스 ' + JSON.stringify(t1));
+    await tap(pA, '#toast .tact'); await waitFor(pA, k => window.__jd.S.card?.key === k && window.__jd.S.card.revealed, x);
+    const t2 = await TQ(x);
+    assert(!t2.passed.includes(x), '오늘 되돌리기 ' + JSON.stringify(t2));
+    tn = `오늘 공부 ${t1.view === 'card' ? '다음 문항으로' : '끝 화면'}, 되돌리기`;
+  }
+  return `${q1.no}: 폰 두 줄 높이 ${a.p[3] - a.p[1]}px·700px 한 줄, 패스 → 맨 뒤·기록 그대로·되돌리기, 끝 화면 '${e1[0]}', 푼 뒤 표시 없음 / 앞 물음 ${mo.join(',')} / 골라 보기 ${nP}문항 / ${tn}`;
 });
 
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });

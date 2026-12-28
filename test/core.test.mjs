@@ -353,9 +353,9 @@ test('골라 보기 이어 풀기: 오늘 이미 본 문항은 맨 뒤로, 먼�
     b: {hist: [{d: yd, p: 1440}], at: 500},
     c: {hist: [{d: td, p: 10}], at: 1000},
   };
-  assert.deepEqual(C.resumeOrder(['a', 'b', 'c', 'd'], recs, td), {keys: ['b', 'd', 'c', 'a'], moved: 2});
-  assert.deepEqual(C.resumeOrder(['b', 'd'], recs, td), {keys: ['b', 'd'], moved: 0});
-  assert.deepEqual(C.resumeOrder(['a', 'c'], recs, td), {keys: ['c', 'a'], moved: 2}); // 모두 오늘 본 묶음(오늘 본 문항): 먼저 본 것부터
+  assert.deepEqual(C.resumeOrder(['a', 'b', 'c', 'd'], recs, td), {keys: ['b', 'd', 'c', 'a'], moved: 2, passed: 0});
+  assert.deepEqual(C.resumeOrder(['b', 'd'], recs, td), {keys: ['b', 'd'], moved: 0, passed: 0});
+  assert.deepEqual(C.resumeOrder(['a', 'c'], recs, td), {keys: ['c', 'a'], moved: 2, passed: 0}); // 모두 오늘 본 묶음(오늘 본 문항): 먼저 본 것부터
 });
 
 test('메모 보기: 글머리표·문단 나누기, 그림 크기 줄이기', () => {
@@ -696,4 +696,49 @@ test('안 외움(2026-12-28): 표시한 항목은 그대로 보이고 기억함 
   const res = C.spaceMigrate(QS, N, {}, {[qm.key]: {key: qm.key, skip: {[t1.slice(0, 40)]: 1}, at: 10}}), NM = Object.fromEntries(res.notes);
   assert.deepEqual(NM[qm.key].skip, {[cut(t1).slice(0, 40)]: 1}); assert.equal(NM[qm.key].at, 11); assert.ok(!('items' in NM[qm.key]));
   assert.ok(C.subModel(nq, 0, null, NM[qm.key].skip).groups[0].items[0].sk, '새 글 항목에 표시가 이어짐');
+});
+
+test('패스(2026-12-29): 기록은 그대로, 오늘은 남은 복습·새 문항·앞당길 문항 다음(패스한 순서), 새 문항은 그날 몫 안에서, 다음 날·풀면 원래대로', () => {
+  const s = set0({newPerDay: 3}), now = T('2026-12-29T09:00'), qs = QS.slice(0, 12);
+  const k = i => qs[i].key, recs = {};
+  recs[k(0)] = {key: k(0), reps: 1, step: 0, dueAt: now - 1, due: '2026-12-29'};
+  recs[k(1)] = {key: k(1), reps: 4, step: -1, iv: 3, due: '2026-12-28'};
+  recs[k(2)] = {key: k(2), reps: 4, step: -1, iv: 3, due: '2026-12-29'};
+  recs[k(3)] = {key: k(3), reps: 1, step: 1, dueAt: now + 15 * 6e4, due: '2026-12-29'}; // 앞당길 문항
+  recs[k(8)] = {key: k(8), reps: 1, step: 2, dueAt: now + 3 * 3600e3, due: '2026-12-29'}; // 아직 때가 안 됨
+  const t0 = C.buildToday(qs, recs, s, now, null), nw0 = t0.news.map(q => q.key);
+  assert.equal(nw0.length, 3); assert.deepEqual(t0.passed, []);
+  const P = (r, t) => Object.assign({reps: 0}, r, {pass: t, at: t}); // ACT.pass가 쓰는 모양
+  const r2 = Object.assign({}, recs, {[k(1)]: P(recs[k(1)], now - 4000), [nw0[0]]: P({key: nw0[0]}, now - 3000), [k(3)]: P(recs[k(3)], now - 2000), [k(8)]: P(recs[k(8)], now - 1000)});
+  const t1 = C.buildToday(qs, r2, s, now, null);
+  assert.deepEqual(t1.stepDue.map(q => q.key), [k(0)]);
+  assert.deepEqual(t1.dayDue.map(q => q.key), [k(2)]);
+  assert.deepEqual(t1.news.map(q => q.key), nw0.slice(1)); // 그날 몫 3개 안에서 뒤로: 다른 새 문항이 대신 들어오지 않음
+  assert.deepEqual(t1.ahead, []);
+  assert.deepEqual(t1.later.map(q => q.key), [k(8)]); // 때가 안 된 문항은 패스해도 그때까지 기다림
+  assert.deepEqual(t1.passed.map(q => q.key), [k(1), nw0[0], k(3)]); // 패스한 순서
+  assert.equal(t1.newToday, 0); assert.ok(C.isNewRec(r2[nw0[0]])); // 패스만 한 새 문항은 새 문항 그대로
+  // 낼 순서: 남은 것 → 앞당길 것 → 패스한 것
+  const E = {stepDue: [], dayDue: [], news: [], ahead: [], later: []};
+  assert.equal(C.pickNext(t1).key, k(0));
+  assert.equal(C.pickNext(Object.assign({}, E, {ahead: [qs[5]], passed: [qs[1]]})).key, qs[5].key);
+  assert.equal(C.pickNext(Object.assign({}, E, {passed: [qs[1], qs[2]]})).key, k(1));
+  assert.equal(C.liveNext(Object.assign({}, E, {passed: [qs[1]]})), null);
+  assert.equal(C.pickNext(E), null); // 옛 모양(passed 없음)도
+  // 다음 날에는 원래 자리
+  const t2 = C.buildToday(qs, r2, s, T('2026-12-30T09:00'), null);
+  assert.deepEqual(t2.passed, []); assert.ok(t2.dayDue.some(q => q.key === k(1))); assert.ok(t2.news.some(q => q.key === nw0[0]));
+  // 시간을 고르거나 반복 회차를 하면 패스 표시가 지워짐
+  assert.equal(pick(P(recs[k(1)], now - 4000), {day: 1}, now, s).pass, undefined);
+  assert.equal(C.applyRound(P(recs[k(2)], now - 9), {q: qA, now, set: s, ck: null, mode: ''}).pass, undefined);
+  // 하루 시작(4시) 기준
+  assert.equal(C.passedOn({pass: T('2026-12-29T03:00')}, '2026-12-28', 4), true);
+  assert.equal(C.passedOn({pass: T('2026-12-29T03:00')}, '2026-12-29', 4), false);
+  assert.equal(C.passedOn(null, '2026-12-29', 4), false);
+  // 골라 보기 이어 풀기: 안 본 것 → 오늘 패스한 것(패스한 순서) → 오늘 본 것. 어제 패스한 것은 제자리
+  const td = '2026-12-29', rr = {a: {hist: [{d: td, p: 10}], at: 10}, b: {pass: T('2026-12-29T08:00')}, c: {pass: T('2026-12-29T07:00')}, d: {pass: T('2026-12-28T09:00')}};
+  assert.deepEqual(C.resumeOrder(['a', 'b', 'c', 'd', 'e'], rr, td, 4), {keys: ['d', 'e', 'c', 'b', 'a'], moved: 1, passed: 2});
+  // N회독 남은 문항: 패스한 문항(날 상관없이, 풀 때까지)은 맨 뒤
+  const q3 = [{key: 'x', order: 1}, {key: 'y', order: 2}, {key: 'z', order: 3}];
+  assert.deepEqual(C.roundLeft(q3, {x: {pass: 1}}, 1).map(q => q.key), ['y', 'z', 'x']);
 });

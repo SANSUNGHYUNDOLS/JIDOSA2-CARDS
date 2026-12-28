@@ -1,7 +1,7 @@
 /* 카드 화면: 풀기, 항목 체크(선택), 다시 볼 시간 고르기, 다른 간격, 문항 일정(잠시 쉬기), 내 메모, 타이핑 답안 색 표시, AI 채점. */
 import * as C from './core.js';
-import {st, putDoc, putApp, delApp, allReady, putPic, delPic, picNewId} from './store.js';
-import {S, ACT, CHG, $, esc, chName, hl, openSheet, closeSheet, toast, showTabs, app, bar, sess, pref, typeName} from './ui.js';
+import {st, putDoc, delDoc, putApp, delApp, allReady, putPic, delPic, picNewId} from './store.js';
+import {S, ACT, CHG, $, esc, chName, hl, openSheet, closeSheet, toast, toastHide, showTabs, app, bar, sess, pref, typeName} from './ui.js';
 import {now} from './clock.js';
 import {buildPrompt, gradeAiAuto, aiErrText} from './ai.js';
 import {shrink, fillPics, openViewer, PICS_PER_NOTE} from './pic.js';
@@ -28,22 +28,23 @@ export const saveSess = () => sess.set('s', S.sess ? {sess: S.sess, card: S.card
 /* ---------- 묶음 시작 ---------- */
 export function startToday() { S.sess = {kind: 'today', done: [], at: now()}; nextCard(); }
 export function startPick(keys, title) {
-  const o = C.resumeOrder(keys, st.recs, today()); // 오늘 이미 본 문항은 맨 뒤로(본 순서대로): 나갔다 다시 풀면 이어서
+  const o = C.resumeOrder(keys, st.recs, today(), S.set.dayStart); // 오늘 이미 본 문항은 맨 뒤로(본 순서대로): 나갔다 다시 풀면 이어서. 오늘 패스한 문항은 그 앞
   S.sess = {kind: 'pick', keys: o.keys, qi: 0, done: [], title: title || '골라 보기'};
-  if (o.moved && o.moved < o.keys.length) toast('오늘 이미 본 ' + o.moved + '문항은 맨 뒤로 보냈어요.');
+  const mv = [o.moved ? '오늘 이미 본 ' + o.moved + '문항' : '', o.passed ? (o.moved ? '' : '오늘 ') + '패스한 ' + o.passed + '문항' : ''].filter(Boolean);
+  if (mv.length && o.moved + o.passed < o.keys.length) toast(mv.join('과 ') + '은 맨 뒤로 보냈어요.');
   nextCard();
 }
 export function startDrill() { S.sess = {kind: 'drill', done: []}; nextCard(); }
 export function openOne(key) { S.sess = {kind: 'one', keys: [key], qi: 0, done: []}; nextCard(); }
 
-export function nextCard() {
-  const s = S.sess;
+export function nextCard(o) {
+  const s = S.sess, passKey = typeof o?.pass === 'string' ? o.pass : null; // 방금 패스한 문항(ACT.pass)
   if (!s || !st.qs) { location.hash = '#today'; return; }
   let key = null;
   if (s.kind === 'today') {
     const t = C.buildToday(st.qs, st.recs, S.set, now(), st.drill);
     key = C.pickNext(t)?.key || null;
-    s.left = t.stepDue.length + t.dayDue.length + t.news.length;
+    s.left = t.stepDue.length + t.dayDue.length + t.news.length + t.passed.length;
   } else if (s.kind === 'drill') {
     const d = C.drillOf(st.drill, today());
     if (d && now() >= (d.nextAt || 0)) key = C.drillNextKey(d);
@@ -51,6 +52,7 @@ export function nextCard() {
     while (s.qi < s.keys.length && !qOf(s.keys[s.qi])) s.qi++;
     key = s.keys[s.qi] || null;
   }
+  if (passKey && key === passKey) key = null; // 패스한 문항만 남음: 끝 화면 '패스한 문항 보기'로
   if (!key) { S.card = null; saveSess(); return renderEnd(); }
   openCard(key);
 }
@@ -299,8 +301,9 @@ export function renderBar() {
     b.innerHTML = `<div class="wrap wide2"><div class="bb"><button data-act="hint" class="sec"${c.hint >= 3 ? ' disabled' : ''}>${c.hint >= 3 ? '힌트 끝' : '힌트 ' + (c.hint + 1) + '/3'}</button><button data-act="memo" class="sec" aria-label="내 메모(M)">메모</button>
       <button data-act="rev" class="pri wide">정답 보기</button></div></div>`;
   } else if (!last) {
-    const m = smod(c, q);
-    b.innerHTML = `<div class="wrap wide2"><div class="bb">${c.ck?.[c.si] ? `<span class="cntl" id="bcnt">기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}</span>` : ''}<button data-act="memo" class="sec" aria-label="내 메모(M)">메모</button><button data-act="retry" class="sec" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">다시 풀기</button><button data-act="nx" class="pri wide">다음 물음</button></div></div>`;
+    const m = smod(c, q), pz = canPass(c), cnt = c.ck?.[c.si] ? `기억함 ${Math.min(C.hitsOf(c.checks, m), m.req)}/${m.req}` : '';
+    // 패스 단추가 있으면(2026-12-29) 기억함 셈은 단추 줄 위 한 줄로: 폰 폭에서 '다음 물음'이 좁아지지 않게
+    b.innerHTML = `<div class="wrap wide2"><div>${cnt && pz ? `<p class="sug"><span id="bcnt">${cnt}</span></p>` : ''}<div class="bb${pz ? ' wp' : ''}">${cnt && !pz ? `<span class="cntl" id="bcnt">${cnt}</span>` : ''}<button data-act="memo" class="sec" aria-label="내 메모(M)">메모</button><button data-act="retry" class="sec" aria-label="정답을 가리고 이 물음 다시 풀기(키 R)">다시 풀기</button>${pz ? PASS_SEC : ''}<button data-act="nx" class="pri wide">다음 물음</button></div></div></div>`;
   } else {
     const bk = backEntry(c), dn = drillNow(), d = dn.d, inner = bk ? !!bk.inner : dn.inner, ck = C.checkTally(q, c.mode, c.checks, c.ck, skOf(c)), re = !!c.first && Object.keys(c.first).length > 0;
     const ck0 = re ? (f => C.checkTally(q, c.mode, f.checks, f.ck, skOf(c)))(firstView(c)) : null;
@@ -313,7 +316,7 @@ export function renderBar() {
       ? `<div class="wrap wide2"><div>${head}<p class="hint2 bkn">이 문항은 뒤에서 또 풀었어요. 시간은 뒤의 것에서 바꿀 수 있어요.</p><div class="bb"><button data-act="backKeep" class="pri wide">그대로 두기</button></div></div></div>`
       : inner
       ? `<div class="wrap wide2"><div>${head}<div class="bb">${bk ? '<button data-act="backKeep" class="sec">그대로 두기</button><button data-act="drillNext" class="pri wide">다시 기록</button>' : `<button data-act="drillNext" class="pri wide">다음 · 시간은 ${d.rounds}회차에서 골라요</button>`}</div></div></div>`
-      : `<div class="wrap wide2"><div>${head}<div class="tb" role="group" aria-label="다시 볼 때">${PICKS.map((p, i) => { const l = C.pickLabel(pmin(p)), was = bk && bk.p === pmin(p); return `<button class="tbtn b-${C.bucketOf(pmin(p))}${p.day ? ' day' : ''}${was ? ' was' : ''}" data-act="pick" data-i="${i}" aria-label="${l} 뒤에 다시 보기(키 ${i + 1})${was ? ', 처음 고른 것' : ''}">${l}</button>`; }).join('')}<button class="tbtn tmore" data-act="moreSheet">더보기</button></div></div></div>`;
+      : `<div class="wrap wide2"><div>${head}<div class="tb${canPass(c) ? ' wp' : ''}" role="group" aria-label="다시 볼 때">${canPass(c) ? PASS_TB : ''}${PICKS.map((p, i) => { const l = C.pickLabel(pmin(p)), was = bk && bk.p === pmin(p); return `<button class="tbtn b-${C.bucketOf(pmin(p))}${p.day ? ' day' : ''}${was ? ' was' : ''}" data-act="pick" data-i="${i}" aria-label="${l} 뒤에 다시 보기(키 ${i + 1})${was ? ', 처음 고른 것' : ''}">${l}</button>`; }).join('')}<button class="tbtn tmore" data-act="moreSheet">더보기</button></div></div></div>`;
   }
   setBarH();
 }
@@ -332,14 +335,25 @@ export function renderEnd() {
   let head = '오늘 공부 끝', sub = '고른 시간에 맞춰 다시 나와요', cont = '';
   if (s.kind === 'today' && st.qs) {
     const t = C.buildToday(st.qs, st.recs, S.set, now(), st.drill);
-    if (t.nextAt) { const mn = Math.max(1, Math.ceil((t.nextAt - now()) / 60000)); head = '다음 문항까지 ' + mn + '분'; sub = C.hm(t.nextAt) + '에 다시 볼 문항이 있어요. 앱을 열어 두거나 그때 다시 여세요.'; }
-    endTimer = setInterval(() => { if (S.view === 'end' && C.pickNext(C.buildToday(st.qs, st.recs, S.set, now(), st.drill))) { clearInterval(endTimer); renderEnd(); } else if (S.view === 'end') { const el = $('#endh'); const t2 = C.buildToday(st.qs, st.recs, S.set, now(), st.drill); if (el && t2.nextAt) el.textContent = '다음 문항까지 ' + Math.max(1, Math.ceil((t2.nextAt - now()) / 60000)) + '분'; } else clearInterval(endTimer); }, 30000);
-    if (C.pickNext(t)) { head = '이어서 볼 문항이 있어요'; sub = '때가 된 문항이 생겼어요.'; cont = '<button class="go" data-act="contToday">이어서 공부</button>'; }
+    const live = C.liveNext(t), np = t.passed.length;
+    if (t.nextAt && (live || !np)) { const mn = Math.max(1, Math.ceil((t.nextAt - now()) / 60000)); head = '다음 문항까지 ' + mn + '분'; sub = C.hm(t.nextAt) + '에 다시 볼 문항이 있어요. 앱을 열어 두거나 그때 다시 여세요.'; }
+    endTimer = setInterval(() => {
+      if (S.view !== 'end') { clearInterval(endTimer); return; }
+      const t2 = C.buildToday(st.qs, st.recs, S.set, now(), st.drill), el = $('#endh');
+      if (C.liveNext(t2)) { clearInterval(endTimer); renderEnd(); }
+      else if (el && t2.nextAt && !t2.passed.length) el.textContent = '다음 문항까지 ' + Math.max(1, Math.ceil((t2.nextAt - now()) / 60000)) + '분';
+    }, 30000);
+    if (live) { head = '이어서 볼 문항이 있어요'; sub = '때가 된 문항이 생겼어요.'; cont = '<button class="go" data-act="contToday">이어서 공부</button>'; }
+    else if (np) { head = '패스한 문항만 남았어요'; sub = '패스한 ' + np + '문항을 지금 다시 볼 수 있어요.' + (t.nextAt ? ' ' + C.hm(t.nextAt) + '에 다시 볼 문항이 오면 그 문항부터 나와요.' : ''); cont = '<button class="go" data-act="contToday">패스한 문항 보기</button>'; }
   } else if (s.kind === 'drill') {
     const d = C.drillOf(st.drill, today());
     head = d ? d.round + '회차는 ' + C.hm(d.nextAt) + '부터' : '반복 묶음 끝';
     sub = d ? '이번 회차를 마쳤어요.' : '정한 횟수를 모두 돌았어요.';
-  } else if (s.kind === 'pick' || s.kind === 'one') { head = '고른 문항을 다 풀었어요'; }
+  } else if (s.kind === 'pick' || s.kind === 'one') {
+    const np = s.keys ? s.keys.slice(s.qi || 0).filter(k => qOf(k)).length : 0; // 방금 패스한 문항만 남음(nextCard)
+    if (np) { head = '패스한 문항만 남았어요'; sub = '패스한 ' + np + '문항을 지금 다시 볼 수 있어요.'; cont = '<button class="go" data-act="passAgain">패스한 문항 보기</button>'; }
+    else head = '고른 문항을 다 풀었어요';
+  }
   app().innerHTML = `<section class="hero band"><div class="wrap"><p class="sub">${esc(s.done.length)}번 풀었어요</p><div class="dd"><b id="endh">${esc(head)}</b><small>${esc(sub)}</small></div>
     <div class="today endl">${['now', 'tmr', 'later'].map(k => `<div><b class="b-${k}">${n[k]}</b><span>${C.BUCKET[k]}</span></div>`).join('')}</div>
     ${cont}<button class="go" data-act="go" data-to="today" style="margin-top:8px${cont ? ';background:rgba(255,255,255,.15);color:#fff' : ''}">오늘 화면으로</button>${canBack() ? '<button class="go" data-act="back" style="margin-top:8px;background:rgba(255,255,255,.15);color:#fff">이전 문제 다시 보기</button>' : ''}</div></section>
@@ -414,6 +428,7 @@ ACT.mk = b => {
 export function reveal() {
   const c = S.card, q = qOf(c.key); keepText();
   c.revealed = true;
+  if (undoPass) { undoPass = null; toastHide(); } // 다음 문항 정답을 열면 패스 되돌리기는 끝(안내가 시간 단추를 가리지 않게)
   const t = c.texts[c.si];
   if (t && t.trim() && !c.segsOk[c.si]) {
     const auto = C.autoMarks(t, ansTexts(q, c.si, c.mode)), keep = c.keep[c.si] || {};
@@ -438,6 +453,7 @@ export function choose(pick) {
   if (c.back != null) { regrade(pick); return; }
   const {d, inner} = drillNow();
   if (!pick && !inner) return;
+  if (undoPass) { undoPass = null; toastHide(); }
   const snap = backSnap(c), rec0 = st.recs[key] ? clone(st.recs[key]) : null; // '이전'으로 다시 고를 때 쓸 고르기 전 기록
   const n = now(), ctx = {q, now: n, set: S.set, ck: C.checkTally(q, c.mode, c.checks, c.ck, skOf(c)), hint: c.hintUsed, ai: c.aiUsed, mode: c.mode || '', drill: d ? d.round : null};
   const rec = inner ? C.applyRound(st.recs[key], ctx) : C.applyPick(st.recs[key], pick, ctx);
@@ -492,6 +508,40 @@ function backResume() {
   else { S.card = null; nextCard(); }
 }
 ACT.backKeep = () => backResume();
+
+/* ---------- 패스: 회독에 안 세고 그 묶음 맨 뒤로(사용자 요청 2026-12-28 23:52, 고친 계획 2026-12-29 00:01, 제작 지시 00:12) ----------
+   rec 문서에 pass(누른 시각)만 남긴다. reps·hist·miss·due는 그대로라 회독·오늘 푼·놓친 항목·다음 볼 날이 안 바뀐다.
+   오늘 공부는 남은 복습·새 문항·앞당길 문항을 다 본 뒤(core.buildToday passed), 골라 보기·지도 묶음은 묶음 맨 뒤로.
+   그 문항을 풀면(시간 고르기·반복 회차) baseRec가 지운다. 반복 묶음과 '이전'으로 다시 보는 문항에는 없다. */
+const canPass = c => !!c?.revealed && c.back == null && !!S.sess && S.sess.kind !== 'drill';
+const PASS_TB = '<button class="tbtn tpass" data-act="pass" aria-label="패스: 회독에 안 세고 맨 뒤로(키 P)">패스</button>';
+const PASS_SEC = '<button data-act="pass" class="sec" aria-label="패스: 회독에 안 세고 맨 뒤로(키 P)">패스</button>';
+let undoPass = null;
+ACT.pass = () => {
+  const c = S.card, q = c && qOf(c.key), s = S.sess;
+  if (!q || !canPass(c) || !ready()) return;
+  if (c.aiBusy) { toast('AI 채점이 끝난 뒤에 눌러 주세요.'); return; }
+  keepText();
+  const key = c.key, r0 = st.recs[key] || null, t = now();
+  const u = {key, r0: clone(r0), card: backSnap(c, true), keys: s.keys ? [...s.keys] : null, qi: s.qi ?? null};
+  putDoc('rec', key, Object.assign({key, no: q.no, reps: 0}, r0, {pass: t, at: Math.max(t, (r0?.at || 0) + 1)}));
+  if (s.keys) { s.keys.splice(s.qi, 1); s.keys.push(key); }
+  for (const si of Object.keys(c.texts)) sess.set('draft:' + key + ':' + si, null);
+  nextCard({pass: key});
+  undoPass = Object.assign(u, {view: S.view, after: S.card?.key ?? null});
+  toast('패스했어요', 6000, {act: 'passUndo', label: '되돌리기'});
+};
+/** 방금 한 패스를 없던 일로: 기록을 패스 전으로, 묶음 순서와 카드(체크·쓴 답 그대로)도 되돌린다. 그 뒤 다른 문항을 풀었으면 안 함. */
+ACT.passUndo = () => {
+  const u = undoPass; undoPass = null; toastHide();
+  if (!u || !S.sess || S.view !== u.view || (S.card?.key ?? null) !== u.after || !qOf(u.key) || !ready()) return;
+  const cur = st.recs[u.key];
+  if (u.r0) putDoc('rec', u.key, Object.assign({}, u.r0, {at: Math.max(now(), (cur?.at || 0) + 1)})); else delDoc('rec', u.key);
+  if (u.keys) { S.sess.keys = u.keys; S.sess.qi = u.qi; }
+  S.card = Object.assign(u.card, {openedAt: now(), skPick: null});
+  showCard();
+};
+ACT.passAgain = () => { if (S.sess?.keys) nextCard(); else ACT.contToday(); };
 /** 이전 화면에서 시간을 다시 고름: 고르기 전 기록에서 새로 계산해 덮어쓴다. */
 function regrade(pick) {
   const s = S.sess, c = S.card, i = c.back, e = s?.hist?.[i], q = qOf(c.key);
@@ -949,4 +999,5 @@ export function cardKey(e) {
   else if (e.code === 'KeyG') { e.preventDefault(); ACT.mapGo?.(); }
   else if (e.code === 'KeyZ' && canBack()) { e.preventDefault(); ACT.back(); }
   else if (e.code === 'KeyR' && c.revealed) { e.preventDefault(); retry(e.shiftKey); }
+  else if (e.code === 'KeyP' && canPass(c)) { e.preventDefault(); ACT.pass(); }
 }

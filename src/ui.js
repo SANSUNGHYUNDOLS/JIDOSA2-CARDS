@@ -65,12 +65,16 @@ ACT.askOk = () => { const f = askCb; askCb = null; closeSheet(); f && f(); };
 /** 창 바깥(어두운 곳)을 누름. 메모는 보기 화면일 때만 닫는다(고치는 중이면 그대로, 2026-12-17). */
 ACT.sheetBg = () => { if (S.sheet !== 'memo') closeSheet(); else if (S.memoMode === 'view') ACT.memoClose?.(); };
 
-export function toast(msg, ms = 3500) {
+/** 아래쪽 짧은 안내. act = {act, label}이면 그 동작 단추를 붙인다(패스 '되돌리기', 2026-12-29). */
+export function toast(msg, ms = 3500, act) {
   let el = document.getElementById('toast');
   if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-  el.textContent = msg; el.hidden = false;
+  el.textContent = msg; el.classList.toggle('act', !!act);
+  if (act) { const b = document.createElement('button'); b.type = 'button'; b.className = 'tact'; b.dataset.act = act.act; b.textContent = act.label; el.append(b); }
+  el.hidden = false;
   clearTimeout(S.toastT); S.toastT = setTimeout(() => { el.hidden = true; }, ms);
 }
+export function toastHide() { clearTimeout(S.toastT); const el = document.getElementById('toast'); if (el) el.hidden = true; }
 
 export function tabsHtml(on) {
   const t = (id, label, sub) => `<button data-act="go" data-to="${id}" class="${on === id ? 'on' : ''}"${on === id ? ' aria-current="page"' : ''}>${label}${sub ? '<small>' + esc(sub) + '</small>' : ''}</button>`;

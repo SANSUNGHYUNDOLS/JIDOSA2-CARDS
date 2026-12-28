@@ -232,6 +232,11 @@ details.grp>summary{cursor:pointer;font-size:.875rem;font-weight:700;color:var(-
 .tbtn.tmore{color:var(--mute);font-weight:700}
 .tbtn:active{background:var(--panel)}
 @media (min-width:600px){.tb{grid-template-columns:repeat(8,minmax(0,1fr))}.tbtn.day,.tbtn.tmore{order:0}}
+/* 패스(2026-12-29): 시간 단추 맨 왼쪽. 폰(두 줄)은 두 줄 높이로 10분 왼쪽, 한 줄(600px 이상)이면 10분 앞 */
+.tb.wp{grid-template-columns:repeat(5,minmax(0,1fr))}
+.tbtn.tpass{grid-row:span 2;order:-2;background:var(--panel);color:var(--mute);font-weight:700}
+@media (min-width:600px){.tb.wp{grid-template-columns:repeat(9,minmax(0,1fr))}.tbtn.tpass{grid-row:auto;order:0}}
+@media (max-width:419px){.bb.wp>button{padding:0 10px}} /* 앞 물음 [메모][다시 풀기][패스][다음 물음]이 360폭에 한 줄로 */
 /* 아래 탭 */
 #tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
 #tabs .wrap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:var(--tabh)}
@@ -244,6 +249,8 @@ details.grp>summary{cursor:pointer;font-size:.875rem;font-weight:700;color:var(-
 #upd{top:46px;background:var(--hl);color:#1a1a1a;border:0;cursor:pointer;min-height:40px}
 body:has(#upd:not([hidden])) #net{top:calc(96px + var(--fsadd))} /* 새 판 띠와 겹치지 않게 */
 #toast{pointer-events:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tabh) + 90px);z-index:9;background:#22303a;color:#fff;border-radius:12px;padding:10px 16px;font-size:.9375rem;max-width:calc(100% - 32px);box-shadow:0 4px 16px rgba(0,0,0,.25)}
+#toast.act{pointer-events:auto;display:flex;align-items:center;gap:12px;padding:4px 6px 4px 16px}
+#toast .tact{background:none;border:0;color:#8fd0ff;font:inherit;font-weight:800;min-height:44px;padding:0 10px;cursor:pointer}
 /* 아래에서 올라오는 창(확인 창 포함) */
 #sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
 .sh{background:var(--bg);width:100%;max-width:680px;max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px max(16px,env(safe-area-inset-left,0px)) calc(16px + env(safe-area-inset-bottom,0px));box-shadow:0 -6px 24px rgba(0,0,0,.25)}

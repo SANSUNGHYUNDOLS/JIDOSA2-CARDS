@@ -24,14 +24,15 @@ export function renderToday() {
     <div class="dd"><b>${dd}</b><small>${fmtExam(ex)} 시험까지${ex === '2027-06-05' ? '(잠정)' : ''}</small></div>${inner}</div></section>`;
   if (!qsReady()) { app().innerHTML = head('') + `<main class="wrap">${bankMsg()}</main>`; return; }
   const t = C.buildToday(st.qs, st.recs, S.set, n, st.drill);
-  const rev = t.stepDue.length + t.dayDue.length, todo = rev + t.news.length, laterN = t.ahead.length + t.later.length;
+  const pNew = t.passed.filter(q => C.isNewRec(st.recs[q.key])).length; // 오늘 패스한 문항은 원래 칸(새 문항·복습)에 그대로 셈
+  const rev = t.stepDue.length + t.dayDue.length + t.passed.length - pNew, newN = t.news.length + pNew, todo = rev + newN, laterN = t.ahead.length + t.later.length;
   let btn;
   if (todo || t.ahead.length) btn = `<button class="go" data-act="start"${allReady() ? '' : ' disabled'}>${allReady() ? (S.sess?.kind === 'today' && S.card ? '이어서 공부' : '공부 시작') : '기록을 받는 중…'}</button>`;
   else if (t.nextAt) btn = `<button class="go" disabled>다음 문항까지 ${Math.max(1, Math.ceil((t.nextAt - n) / 60000))}분</button>`;
   else btn = '<button class="go" disabled>오늘 할 문항 없음</button>';
   const wait = laterN ? `<p class="wait">오늘 다시 볼 문항 ${laterN}개 · 다음 ${C.hm(t.nextAt)}</p>` : '';
   const P = C.progressOf(st.qs, st.recs, S.set, n); // 오늘 푼 문항·회독 현황(2026-12-17 사용자 결정)
-  const inner = `<div class="today t4"><div class="done"><b>${P.today}</b><span>오늘 푼</span></div><div><b>${todo}</b><span>남은 공부</span></div><div><b>${t.news.length}</b><span>새 문항</span></div><div><b>${rev}</b><span>복습</span></div></div>${btn}${wait}${solve}`;
+  const inner = `<div class="today t4"><div class="done"><b>${P.today}</b><span>오늘 푼</span></div><div><b>${todo}</b><span>남은 공부</span></div><div><b>${newN}</b><span>새 문항</span></div><div><b>${rev}</b><span>복습</span></div></div>${btn}${wait}${solve}`;
   app().innerHTML = head(inner) + `<main class="wrap">${drillBox(t, n)}${noticeBox(t, td, n)}${roundsHtml(P)}${mapHtml()}${weakHtml()}<p class="note" style="margin:24px 0 30px">기록은 본인 Firebase의 내 전용 공간에 저장돼요. 인터넷이 끊겨도 기기에 먼저 저장했다가 연결되면 올려요.</p></main>`;
   $('.qmap')?.addEventListener('toggle', ev => pref.set('mapOpen', ev.target.open));
 }
