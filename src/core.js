@@ -169,7 +169,8 @@ export function skipLetters(q, skip) {
   return out;
 }
 /* ---------- 형광펜(사용자 2027-01-02 13:26 KST 질문 → 계획 → 13:29 '진행해') ----------
-   단답형·논술형 정답 항목에서 외울 말을 골라 진한 노란색으로. note.hl = {항목 열쇠(imKey): [{t: 문구, n: 그 글에서 몇째로 나온 것(0부터)}]}.
+   단답형·논술형 정답 항목에서 외울 말을 골라 진한 노란색으로. note.hl = {항목 열쇠(imKey): [{t: 문구, n: 그 글에서 몇째로 나온 것(0부터), c: 'g'면 옅은 초록(없으면 노랑)}]}.
+   초록은 2027-01-02 13:56 KST 질문 → 계획 → 13:57 '좋아 진행해'.
    자리 대신 문구로 적어 두어 띄어쓰기나 앞뒤 글이 바뀌어도 다시 찾는다. 못 찾은 문구(공통 항목의 다른 형 글 등)는 안 보일 뿐 지우지 않는다.
    셈·놓친 항목·AI 채점·힌트에는 쓰지 않는다. */
 export const hlOf = n => (n && n.hl && typeof n.hl === 'object' && !Array.isArray(n.hl)) ? n.hl : null;
@@ -182,24 +183,31 @@ function hlFinds(t, ph) {
   while ((m = re.exec(t))) { out.push([m.index, m.index + m[0].length]); re.lastIndex = m.index + 1; }
   return out;
 }
-/** 글 t에서 칠할 자리 [{i: list 번호, s, e}](앞에서부터). 적어 둔 몇째 자리가 없으면 다른 자리, 이미 칠한 곳과 겹치면 다음 자리. */
+const hlC = h => h?.c === 'g' ? {c: 'g'} : {};
+const hlItem = (t, s, e, c) => { const ph = t.slice(s, e); return {t: ph, n: Math.max(0, hlFinds(t, ph).findIndex(f => f[0] === s)), ...hlC({c})}; };
+/** 글 t에서 칠할 자리 [{i: list 번호, s, e, c: 초록이면 'g'}](앞에서부터). 적어 둔 몇째 자리가 없으면 다른 자리, 이미 칠한 곳과 겹치면 다음 자리. */
 export function hlPlace(t, list) {
   const P = [];
   (Array.isArray(list) ? list : []).forEach((h, i) => {
     const f = hlFinds(t, h?.t), c = f[h?.n] ? [f[h.n], ...f] : f, r = c.find(([s, e]) => !P.some(p => s < p.e && p.s < e));
-    if (r) P.push({i, s: r[0], e: r[1]});
+    if (r) P.push({i, s: r[0], e: r[1], ...hlC(h)});
   });
   return P.sort((a, b) => a.s - b.s);
 }
-/** 글 t의 [s, e)를 칠한 새 목록. 이미 칠한 곳과 겹치면 하나로 잇는다. 빈칸뿐이면 null. */
-export function hlAdd(t, list, s, e) {
+/** 글 t의 [s, e)를 색 c('' 노랑, 'g' 초록)로 칠한 새 목록. 같은 색과 겹치면 하나로 잇고, 다른 색과 겹치면 겹친 데만 이 색으로 바꾼다(나머지는 그 색 그대로). 빈칸뿐이면 null. */
+export function hlAdd(t, list, s, e, c = '') {
   const hit = hlPlace(t, list).filter(p => s < p.e && p.s < e);
-  for (const p of hit) { s = Math.min(s, p.s); e = Math.max(e, p.e); }
+  for (const p of hit) if ((p.c || '') === c) { s = Math.min(s, p.s); e = Math.max(e, p.e); }
   while (s < e && /\s/.test(t[s])) s++;
   while (e > s && /\s/.test(t[e - 1])) e--;
   if (s >= e) return null;
-  const drop = new Set(hit.map(p => p.i)), ph = t.slice(s, e);
-  return [...(list || []).filter((_, i) => !drop.has(i)), {t: ph, n: Math.max(0, hlFinds(t, ph).findIndex(f => f[0] === s))}];
+  const drop = new Set(), rest = [];
+  for (const p of hit) {
+    if (!(s < p.e && p.s < e)) continue; // 앞뒤 빈칸을 빼고 나니 안 겹침
+    drop.add(p.i);
+    for (let [a, b] of [[p.s, s], [e, p.e]]) { while (a < b && /\s/.test(t[a])) a++; while (b > a && /\s/.test(t[b - 1])) b--; if (a < b) rest.push(hlItem(t, a, b, p.c)); }
+  }
+  return [...(list || []).filter((_, i) => !drop.has(i)), ...rest, hlItem(t, s, e, c)];
 }
 /** 글 t의 i째 글자가 든 낱말 [s, e). 띄어쓰기·가운뎃점·괄호·쉼표에서 끊고, 숫자 사이의 , / : ~ 는 잇는다. 낱말이 없으면 null. */
 export function hlWord(t, i) {
@@ -215,21 +223,21 @@ export function hlWord(t, i) {
 /**
  * 글 t의 [s, e)를 문지른 뒤의 목록(사용자 2027-01-02 13:45 KST '줄이려고 문지르면 안줄어들어'). 바뀔 것이 없으면 null.
  * 새로 칠할 글자가 있으면 hlAdd. 칠한 한 곳 안만 문지르면 줄이기: 끝까지 문지르면 그만큼 지우고(작업[을] → 작업), 아니면 문지른 데만 남긴다([작업]을 → 작업).
+ * 다른 색 위를 문지르면 줄이기가 아니라 그 부분의 색 바꾸기(hlAdd).
  * touch: 손가락은 첫 글자를 놓치기 쉬워 낱말 머리에 맞추고, 끝을 지우다 띄어쓰기 너머 한 글자까지 넘친 것은 안 센다.
  */
-export function hlDrag(t, list, s, e, touch) {
-  const P = hlPlace(t, list), hit = P.filter(p => s < p.e && p.s < e), p = hit[0];
+export function hlDrag(t, list, s, e, touch, c = '') {
+  const hit = hlPlace(t, list).filter(p => (p.c || '') === c && s < p.e && p.s < e), p = hit[0];
   const snap = x => { const w = touch ? hlWord(t, x) : null; return w && x - w[0] === 1 ? w[0] : x; };
-  if (hit.length !== 1 || t.slice(s, p.s).trim()) return hlAdd(t, list, snap(s), e);
+  if (hit.length !== 1 || t.slice(s, p.s).trim()) return hlAdd(t, list, snap(s), e, c);
   const over = t.slice(p.e, e);
-  if (over.trim() && !(touch && s > p.s && /^\s/.test(over) && over.trim().length < 2)) return hlAdd(t, list, snap(s), e);
+  if (over.trim() && !(touch && s > p.s && /^\s/.test(over) && over.trim().length < 2)) return hlAdd(t, list, snap(s), e, c);
   const tail = e >= p.e;
   let a = tail ? p.s : Math.max(p.s, snap(s)), b = tail ? s : e;
   while (a < b && /\s/.test(t[a])) a++;
   while (b > a && /\s/.test(t[b - 1])) b--;
   if (b <= a || (a === p.s && b === p.e)) return null;
-  const ph = t.slice(a, b), h = {t: ph, n: Math.max(0, hlFinds(t, ph).findIndex(f => f[0] === a))};
-  return list.map((x, i) => i === p.i ? h : x);
+  return list.map((x, i) => i === p.i ? hlItem(t, a, b, c) : x);
 }
 /* 톡 눌러 칠할 때 낱말 끝 조사 빼기. 늘 조사인 것은 바로, 낱말 끝일 수도 있는 것(높이·전문가·경사로)은 뺀 말이 문항 글에 따로 나올 때만. */
 const JOSA = /(?:으로부터|로부터|으로써|으로서|에서는|에서의|에서도|에게는|에는|에서|에게|으로|까지|부터|에)$/, JOSA1 = /[은는이가의과와]$/;

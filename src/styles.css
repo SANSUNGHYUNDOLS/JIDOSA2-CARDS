@@ -2,7 +2,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#0f1315);--panel:light-dark(#f1f4f3,#182024);--ink:light-dark(#111518,#e8edef);
 --mute:light-dark(#56616a,#9aa7ad);--line:light-dark(#dbe2e0,#29343a);--band:#0e3b43;--bandink:#f1f7f7;
---pri:light-dark(#0e3b43,#2c8392);--hl:#ffd23f;--hlbg:light-dark(#fff3bf,#3a3112);--on:light-dark(#ffffff,#0f1315);
+--pri:light-dark(#0e3b43,#2c8392);--hl:#ffd23f;--hlg:#a8e6a3;--hlbg:light-dark(#fff3bf,#3a3112);--on:light-dark(#ffffff,#0f1315);
 --o:light-dark(#1559b8,#8ab8ff);--t:light-dark(#b25d00,#f5b75a);--x:light-dark(#c62828,#ff8a80);--ok:light-dark(#1b7f3b,#7ddc95);
 --com:light-dark(#0d6c79,#7fd0db);--kyu:light-dark(#3949ab,#aab5ff);--ji:light-dark(#ad1457,#ff92c2);
 --base:16px;--fsadd:0px;--tabh:60px}
@@ -180,9 +180,15 @@ details.grp>summary{cursor:pointer;font-size:.875rem;font-weight:700;color:var(-
 /* 형광펜(2027-01-02): 칠한 자리는 진한 노란색(내 키워드는 연한 노랑 그대로), 켜 둔 동안 글 고르기 대신 칠하기, 위아래로는 화면 넘기기 */
 mark.hp{background:var(--hl);color:#1a1a1a;padding:0;box-shadow:none;border-radius:2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 ::highlight(hlnow){background-color:var(--hl);color:#1a1a1a}
+mark.hp.g{background:var(--hlg)}::highlight(hlnowg){background-color:var(--hlg);color:#1a1a1a}
 ::highlight(hloff){background-color:var(--bg);color:var(--ink)}
 .it.hm{cursor:text;border-style:dashed;border-color:var(--hl);touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.ans.g .it.hm{border-color:color-mix(in srgb,var(--hlg) 75%,#1b7f3b)}
 .hm .hx{line-height:1.8}
+.hlc{display:flex;align-items:center;gap:8px;margin-top:4px}.hlc .lnk{margin-left:auto}
+.hlc [data-act=hlColor]{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 14px 0 10px;border:2px solid var(--line);border-radius:19px;background:var(--bg);color:var(--mute);font-size:.8125rem;font-weight:700;cursor:pointer}
+.hlc [aria-pressed=true]{border-color:var(--ink);color:var(--ink)}
+.hlc i{width:18px;height:18px;border-radius:50%;background:var(--hl)}.hlc i.g{background:var(--hlg)}
 .tap .lnk{font-size:.8125rem;min-height:36px;padding:0 4px}
 .tap.skp{color:var(--ink);background:var(--panel);border-radius:10px;padding:4px 4px 4px 10px}
 .bl.sk{background:transparent;border-bottom:2px dashed var(--mute);color:var(--mute);font-weight:600}.bl.sk.open{background:var(--panel)}

@@ -1833,6 +1833,39 @@ await step('35. 형광펜: 정답 뒤 켜고 톡 = 낱말, 옆으로 문지르�
   return `${q.no}: 톡 "${m1[0]}", 문질러 줄이기 "${m2b[0]}" → "${m2[0]}", 넘기기 ${dy}px`;
 });
 
+await step('36. 초록 형광펜: 색 고르기·기기 기억, 초록으로 칠하기, 노란 곳을 초록으로 톡 = 색 바꾸기, 일부만 문지르면 그 부분만, 같은 색 톡 = 지우기, 다시 풀어도 그 색(2027-01-02)', async () => {
+  await pA.setViewport({width: 412, height: 900});
+  const q = pickQ(q => /^(논술형|단답형)$/.test(q.qtype) && q.kind !== '공통' && q.subs.length === 1 && (q.subs[0].answer || []).length >= 3 && q.subs[0].answer.slice(0, 2).every(a => /^[가-힣]{4}/.test(a.t)) && q.key !== used.at(-2) && !q.passage?.length, used.slice(-3));
+  used.push(q.key);
+  await open(pA, q.key); await J(pA, () => localStorage.removeItem('jd.hlc'));
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it'); await tap(pA, '.ans [data-act=hlPick]'); await pA.waitForSelector('.hlc');
+  await pA.evaluate(() => document.querySelector('.ans').scrollIntoView({block: 'start'})); await sleep(150);
+  const at = (id, i) => J(pA, (id, i) => { const w = document.createTreeWalker(document.querySelector(`.it.hm[data-id="${id}"] .hx`), NodeFilter.SHOW_TEXT); let n, o = i; while ((n = w.nextNode()) && o >= n.length) o -= n.length; const r = document.createRange(); r.setStart(n, o); r.setEnd(n, o + 1); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }, id, i);
+  const marks = id => J(pA, id => [...document.querySelectorAll(`.ans .it[data-id="${id}"] mark.hp`)].map(e => (e.classList.contains('g') ? 'g:' : 'y:') + e.textContent), id);
+  const color = c => tap(pA, `.hlc [data-act=hlColor][data-c="${c}"]`), press = () => J(pA, () => document.querySelector('.hlc [aria-pressed=true]').textContent);
+  const click = async (id, i) => { await pA.mouse.click(...await at(id, i)); await sleep(120); };
+  assert(await press() === '노랑', '처음은 노랑');
+  await click('0-a-0', 1); const a = await marks('0-a-0'); assert(a.length === 1 && a[0].startsWith('y:'), '노랑 ' + a);
+  await color('g'); assert(await press() === '초록' && await J(pA, () => !!document.querySelector('.ans.hon.g')), '초록 고름');
+  await click('0-a-0', 1); const b = await marks('0-a-0'); assert(b.length === 1 && b[0] === 'g' + a[0].slice(1), '색 바꾸기 ' + b);
+  await click('0-a-1', 1); const g1 = await marks('0-a-1'); assert(g1.length === 1 && g1[0].startsWith('g:'), '초록 칠 ' + g1);
+  // 초록 칠의 앞 두 글자만 노랑으로 문지르기: 나머지는 초록
+  await color(''); const p = await at('0-a-1', 0), r = await at('0-a-1', 1), t1 = q.subs[0].answer[1].t, full = g1[0].slice(2);
+  await pA.touchscreen.touchStart(...p); for (let i = 1; i <= 4; i++) await pA.touchscreen.touchMove(p[0] + (r[0] - p[0]) * i / 4, p[1]);
+  const live = await J(pA, () => [CSS.highlights.has('hlnow'), CSS.highlights.has('hlnowg'), CSS.highlights.has('hloff')]); await pA.touchscreen.touchEnd(); await sleep(150);
+  const part = await marks('0-a-1'), want = ['y:' + t1.slice(0, 2), ...(full.slice(2).trim() ? ['g:' + full.slice(2).trim()] : [])];
+  assert(live.join() === 'true,false,false' && JSON.stringify(part) === JSON.stringify(want), '일부만 ' + JSON.stringify([live, part, want]));
+  await pA.screenshot({path: OUT + '/e36-two-412.png'});
+  await color('g'); await tap(pA, '.ans [data-act=hlDone]'); await tap(pA, '#bar [data-act=retry]'); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it mark.hp.g');
+  const fin = await marks('0-a-0'); const bt = await J(pA, () => document.querySelectorAll('.ans button.it mark.hp').length); assert(bt === 1 + want.length, '다시 ' + bt + fin);
+  await tap(pA, '.ans [data-act=hlPick]'); await pA.waitForSelector('.hlc'); assert(await press() === '초록', '색 기억');
+  await pA.evaluate(() => document.querySelector('.ans').scrollIntoView({block: 'start'})); await sleep(150);
+  await click('0-a-0', 1); assert(!(await marks('0-a-0')).length, '같은 색 톡 = 지움');
+  await pA.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); await pA.screenshot({path: OUT + '/e36-dark-412.png'}); await pA.evaluate(() => { delete document.documentElement.dataset.theme; });
+  await tap(pA, '.ans [data-act=hlDone]');
+  return `${q.no}: ${a[0]} → ${b[0]}, ${g1[0]} → ${part.join(' + ')}`;
+});
+
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });
 
 await A.close(); await B.close(); srv.close();

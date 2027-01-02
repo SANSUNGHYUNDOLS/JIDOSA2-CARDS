@@ -185,7 +185,7 @@ function pastHtml(c) {
 function hpHtml(it, note) {
   const P = C.hlPlace(it.t, note?.hl?.[C.imKey(it)]);
   let o = 0, h = '';
-  for (const p of P) { h += hl(it.t.slice(o, p.s), note?.kw) + '<mark class="hp">' + esc(it.t.slice(p.s, p.e)) + '</mark>'; o = p.e; }
+  for (const p of P) { h += hl(it.t.slice(o, p.s), note?.kw) + '<mark class="hp' + (p.c ? ' g' : '') + '">' + esc(it.t.slice(p.s, p.e)) + '</mark>'; o = p.e; }
   return h + hl(it.t.slice(o), note?.kw);
 }
 function itemHtml(c, it, inert, note, pk) {
@@ -204,11 +204,12 @@ function itemHtml(c, it, inert, note, pk) {
 }
 const ansHead = (c, m) => { const h = Math.min(C.hitsOf(c.checks, m), m.req); return (m.n ? `${m.n}가지만 쓰면 됨 · ` : '') + `기억함 ${h}/${m.req}` + (m.nsk ? ` · 안 외움 ${m.nsk}` : ''); };
 function ansHtml(c, q, m, note) {
-  let h = `<section class="ans${hlPick(c) ? ' hon' : ''}" id="ans"><div class="ah"><b>정답</b><span id="cnt">${ansHead(c, m)}</span></div>`;
+  let h = `<section class="ans${hlPick(c) ? ' hon' + (hlColor() ? ' g' : '') : ''}" id="ans"><div class="ah"><b>정답</b><span id="cnt">${ansHead(c, m)}</span></div>`;
   if (q.formula && c.mode) { const f = q.formula.find(x => x[0] === c.mode); if (f) h += `<p class="fm">${esc(c.mode)} 답안 = ${esc(f[1])}</p>`; }
   if (c.aiUsed && (c.aiMsg || c.aiWrong.length)) h += `<div class="aib">${c.aiFell ? '<p class="aifell">기본 모델 한도를 넘어 ' + esc(c.aiFell) + '로 채점했어요.</p>' : ''}${c.aiMsg ? '<p><b>AI 총평</b> ' + esc(c.aiMsg) + '</p>' : ''}${c.aiWrong.length ? '<p><b>틀렸거나 정답에 없는 내용</b></p><ul>' + c.aiWrong.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : ''}</div>`;
   const pk = skPick(c), unit = m.sen ? '줄' : C.isBlank(q) ? '빈칸' : '항목';
-  h += hlPick(c) ? '<p class="tap skp" role="status"><b>외울 말을 톡 누르거나 옆으로 문지르세요.</b> 칠한 곳은 다시 누르면 지워지고, 끝을 문지르면 줄어요. <button class="lnk" data-act="hlDone">다 칠했어요</button></p>'
+  h += hlPick(c) ? '<p class="tap skp" role="status"><b>톡 누르거나 옆으로 문질러 칠하세요.</b> 같은 색으로 누르면 지우기, 다른 색이면 바꾸기, 끝을 문지르면 줄이기.<span class="hlc">'
+      + [['', '노랑'], ['g', '초록']].map(([v, n]) => `<button type="button" data-act="hlColor" data-c="${v}" aria-pressed="${hlColor() === v}"><i class="${v}" aria-hidden="true"></i>${n}</button>`).join('') + '<button class="lnk" data-act="hlDone">다 칠했어요</button></span></p>'
     : pk ? `<p class="tap skp" role="status"><b>안 외울 ${unit}을 누르세요.</b> 다시 누르면 풀려요. 기억함 셈과 놓친 ${unit}에서 빠져요. <button class="lnk" data-act="skipDone">다 골랐어요</button></p>`
     : '<p class="tap">' + (m.sen ? '굵은 글씨가 빈칸이던 말이에요. 기억한 줄을 누르면 놓친 줄이 쌓여요.' : '기억한 항목을 누르면 놓친 항목이 쌓여요.') + ` 안 눌러도 돼요. <button class="lnk" data-act="skipPick">안 외울 ${unit} 고르기</button>${C.isBlank(q) ? '' : '<span class="sep" aria-hidden="true">·</span><button class="lnk" data-act="hlPick">형광펜</button>'}</p>`;
   for (const g of m.groups) {
@@ -403,9 +404,16 @@ ACT.skipT = btn => {
   renderBar();
 };
 /* ---------- 형광펜(사용자 2027-01-02 '진행해') ----------
-   정답을 연 뒤 안내 줄의 '형광펜'으로 켠다. 톡 = 낱말(끝 조사는 뺌), 옆으로 문지르기 = 그 구간, 칠한 곳 안만 문지르기 = 줄이기(C.hlDrag), 칠한 곳을 톡 = 지우기. 위아래로 밀면 화면 넘기기(.hm의 touch-action: pan-y → pointercancel).
+   정답을 연 뒤 안내 줄의 '형광펜'으로 켠다. 톡 = 낱말(끝 조사는 뺌), 옆으로 문지르기 = 그 구간, 칠한 곳 안만 문지르기 = 줄이기(C.hlDrag), 같은 색 칠을 톡 = 지우기, 다른 색 칠을 톡 = 색 바꾸기. 위아래로 밀면 화면 넘기기(.hm의 touch-action: pan-y → pointercancel).
    손을 뗄 때마다 바로 저장(note.hl)하고 그 항목만 다시 그린다. 문지르는 동안은 CSS 하이라이트로만 보여 글 자리가 안 움직인다. */
 ACT.hlPick = () => { const c = S.card; if (!c?.revealed) return; keepText(); c.hlPick = c.si; c.skPick = null; renderCard(); saveSess(); };
+/** 지금 형광펜 색: '' 노랑, 'g' 옅은 초록. 마지막에 고른 색을 기기마다 기억. */
+const hlColor = () => pref.get('hlc', '') === 'g' ? 'g' : '';
+ACT.hlColor = b => {
+  pref.set('hlc', b.dataset.c);
+  document.querySelectorAll('.hlc [data-act=hlColor]').forEach(x => x.setAttribute('aria-pressed', x === b)); // 카드를 다시 그리면 펼친 '다른 정답'이 닫히므로 단추만
+  $('.ans.hon')?.classList.toggle('g', b.dataset.c === 'g');
+};
 ACT.hlDone = () => { const c = S.card; if (!c) return; c.hlPick = null; renderCard(); saveSess(); };
 let hlW = null; // 조사를 뗄 때 보는 말 모음(문항이 바뀌면 다시)
 const hlWords = () => (hlW?.qs === st.qs ? hlW : (hlW = {qs: st.qs, set: C.wordSet(st.qs)})).set;
@@ -441,15 +449,15 @@ function hlAt(ch, x, y) {
   return {i: best, d};
 }
 const hlSpan = g => [Math.min(g.a, g.b), Math.max(g.a, g.b) + 1];
-/** 문지르는 동안 손을 떼면 어떻게 될지 미리 보이기: 새로 칠할 글자는 노랑(hlnow), 지워질 글자는 바탕색(hloff). */
+/** 문지르는 동안 손을 떼면 어떻게 될지 미리 보이기: 새로 칠하거나 색이 바뀔 글자는 그 색(hlnow·hlnowg), 지워질 글자는 바탕색(hloff). */
 function hlShow(g) {
   if (!window.CSS?.highlights || !window.Highlight) return;
-  CSS.highlights.delete('hlnow'); CSS.highlights.delete('hloff');
+  for (const k of ['hlnow', 'hlnowg', 'hloff']) CSS.highlights.delete(k);
   if (!g) return;
-  const t = g.ch.map(([n, i]) => n.data[i]).join(''), L = C.hlDrag(t, g.list, ...hlSpan(g), g.touch);
+  const t = g.ch.map(([n, i]) => n.data[i]).join(''), L = C.hlDrag(t, g.list, ...hlSpan(g), g.touch, g.c);
   if (!L) return;
-  const on = l => { const a = new Uint8Array(t.length); for (const p of C.hlPlace(t, l)) a.fill(1, p.s, p.e); return a; }, A = on(g.list), B = on(L), R = {hlnow: [], hloff: []};
-  g.ch.forEach(([n, i], k) => { if (A[k] === B[k]) return; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); R[B[k] ? 'hlnow' : 'hloff'].push(r); });
+  const on = l => { const a = new Uint8Array(t.length); for (const p of C.hlPlace(t, l)) a.fill(p.c ? 2 : 1, p.s, p.e); return a; }, A = on(g.list), B = on(L), N = ['hloff', 'hlnow', 'hlnowg'], R = {hloff: [], hlnow: [], hlnowg: []};
+  g.ch.forEach(([n, i], k) => { if (A[k] === B[k]) return; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); R[N[B[k]]].push(r); });
   for (const k in R) if (R[k].length) CSS.highlights.set(k, new Highlight(...R[k]));
 }
 const hlEnd = () => { hg = null; hlShow(null); };
@@ -459,7 +467,7 @@ document.addEventListener('pointerdown', e => {
   if (!hx || e.button !== 0 || !e.isPrimary) return;
   const ch = hlChars(hx), p = hlAt(ch, e.clientX, e.clientY);
   if (p.i < 0) return;
-  hg = {id: e.pointerId, el, touch: e.pointerType === 'touch', x: e.clientX, y: e.clientY, ch, a: p.i, b: p.i, d: p.d, drag: false, list: hlList(el.dataset.id)};
+  hg = {id: e.pointerId, el, touch: e.pointerType === 'touch', x: e.clientX, y: e.clientY, ch, a: p.i, b: p.i, d: p.d, drag: false, c: hlColor(), list: hlList(el.dataset.id)};
   try { el.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손 */ }
 });
 document.addEventListener('pointermove', e => {
@@ -474,11 +482,12 @@ document.addEventListener('pointerup', e => {
   const g = hg, id = g.el.dataset.id;
   hlEnd();
   if (!g.el.isConnected) return;
-  if (g.drag) { const [s, x] = hlSpan(g); hlSave(id, (t, L) => C.hlDrag(t, L, s, x, g.touch)); return; }
+  if (g.drag) { const [s, x] = hlSpan(g); hlSave(id, (t, L) => C.hlDrag(t, L, s, x, g.touch, g.c)); return; }
   if (g.d > 14) return; // 글에서 먼 빈 곳
   hlSave(id, (t, L) => {
     const on = C.hlPlace(t, L).find(p => p.s <= g.a && g.a < p.e), w = on ? null : C.hlWord(t, g.a);
-    return on ? L.filter((_, i) => i !== on.i) : w && C.hlAdd(t, L, ...C.hlStem(t, w, hlWords()));
+    if (on) return (on.c || '') === g.c ? L.filter((_, i) => i !== on.i) : C.hlAdd(t, L, on.s, on.e, g.c);
+    return w && C.hlAdd(t, L, ...C.hlStem(t, w, hlWords()), g.c);
   });
 });
 document.addEventListener('pointercancel', e => { if (hg && e.pointerId === hg.id) hlEnd(); }); // 화면을 넘기기 시작함

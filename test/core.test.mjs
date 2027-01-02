@@ -795,3 +795,29 @@ test('형광펜 줄이기·조사 빼기(2027-01-02): 칠한 곳 안을 문지�
   for (const [a, b] of [['작업을', '작업'], ['건설기계를', '건설기계'], ['근로자에게는', '근로자'], ['장소에서', '장소'], ['구조물의', '구조물'], ['기울기가', '기울기'], ['간격은', '간격']]) assert.equal(st(a), b);
   for (const w of ['높이', '흙막이', '전문가', '위험성평가', '경사로', '통로', '결과', '정도', '받을', '있는', '또는', '안전점검회의', '가을', '1.5미터', 'kN']) assert.equal(st(w), w);
 });
+
+test('초록 형광펜(2027-01-02): 색마다 따로, 다른 색 위는 겹친 데만 바꿈, 같은 색은 줄이기·잇기, 예전 칠은 노랑', () => {
+  const t = '굴착면 높이 2미터 이상 굴착작업을 한다', i = w => t.indexOf(w), S = L => C.hlPlace(t, L).map(p => (p.c || 'y') + ':' + t.slice(p.s, p.e));
+  const Y = C.hlAdd(t, [], 0, i(' 이상')); assert.deepEqual(Y, [{t: '굴착면 높이 2미터', n: 0}]); // 노랑은 예전 모양 그대로(c 없음)
+  // 가운데만 초록: 앞뒤는 노랑으로 남음, 문질러도 같은 결과
+  const m = i('높이'), G = C.hlAdd(t, Y, m, m + 2, 'g');
+  assert.deepEqual(S(G), ['y:굴착면', 'g:높이', 'y:2미터']); assert.equal(G.filter(h => 'c' in h).length, 1);
+  for (const touch of [false, true]) assert.deepEqual(S(C.hlDrag(t, Y, m, m + 2, touch, 'g')), S(G));
+  // 전체를 초록으로(톡으로 색 바꾸기), 도로 노랑으로
+  const all = C.hlAdd(t, Y, 0, i(' 이상'), 'g'); assert.deepEqual(S(all), ['g:굴착면 높이 2미터']);
+  assert.deepEqual(C.hlAdd(t, all, 0, i(' 이상')), Y);
+  // 여러 색에 걸쳐 문지르면 모두 그 색 하나로, 같은 색 안이면 줄이기
+  assert.deepEqual(S(C.hlDrag(t, G, 0, i(' 이상'), false, 'g')), ['g:굴착면 높이 2미터']);
+  const w = i('굴착작업을'), L = C.hlAdd(t, [], w, w + 5, 'g');
+  assert.deepEqual(C.hlDrag(t, L, w + 4, w + 5, true, 'g'), [{t: '굴착작업', n: 0, c: 'g'}]);
+  assert.deepEqual(S(C.hlDrag(t, L, w, w + 2, true, '')), ['y:굴착', 'g:작업을'], '다른 색이면 줄이지 않고 그 부분만 바꿈');
+  assert.deepEqual(C.hlDrag(t, C.hlAdd(t, [], w, w + 2, 'g'), w, w + 4, false, 'g'), [{t: '굴착작업', n: 0, c: 'g'}]);
+  // 실제 정답: 아무 데나 두 색으로 칠해도 글자마다 색이 맞고 겹치지 않음
+  let r = 7; const rnd = n => (r = (r * 1103515245 + 12345) % 2147483648) % n;
+  for (const q of QS.slice(0, 120)) for (const a of q.subs[0].answer || []) {
+    const col = new Array(a.t.length).fill(''); let H = [];
+    for (let k = 0; k < 5; k++) { const s = rnd(a.t.length), e = Math.min(a.t.length, s + 1 + rnd(9)), c = rnd(2) ? 'g' : ''; const n = C.hlAdd(a.t, H, s, e, c); if (!n) continue; H = n; for (let x = s; x < e; x++) col[x] = c || 'y'; }
+    const got = new Array(a.t.length).fill(''); for (const p of C.hlPlace(a.t, H)) for (let x = p.s; x < p.e; x++) { assert.equal(got[x], ''); got[x] = p.c || 'y'; }
+    for (let x = 0; x < a.t.length; x++) if (/\S/.test(a.t[x])) assert.equal(got[x], col[x], a.t + ' @' + x);
+  }
+});
