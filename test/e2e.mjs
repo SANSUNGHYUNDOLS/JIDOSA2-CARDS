@@ -9,7 +9,9 @@ const OUT = path.join(ROOT, 'test/out'), URL0 = 'http://127.0.0.1:5173/';
 const NQ = JSON.parse(fs.readFileSync(BASIC, 'utf8')).chapters.reduce((a, c) => a + c.questions.length, 0); // 문항 수(문항 파일에서)
 const errs = [], R = [], CALC = [];
 const assert = (c, m) => { if (!c) throw new Error(m); };
+const ONLY = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null; // 고친 시험만 돌릴 때: ONLY=1,3,4,35
 async function step(name, fn) {
+  if (ONLY && !ONLY.has(name.split('.')[0])) return;
   const t0 = Date.now();
   try { const note = await fn(); R.push({name, ok: true, note: note || ''}); console.log('통과', name, note || '', (Date.now() - t0) + 'ms'); }
   catch (e) { R.push({name, ok: false, note: String(e?.message || e).slice(0, 500)}); console.log('실패', name, e); if (SHOT) { await SHOT.screenshot({path: OUT + '/fail-' + R.length + '.png'}).catch(() => {}); console.log('화면', await SHOT.evaluate(() => ({hash: location.hash, view: window.__jd?.S.view, sheet: window.__jd?.S.sheet, card: window.__jd?.S.card?.key, memoBtns: [...document.querySelectorAll('[data-act=memo]')].map(b => JSON.stringify(b.getBoundingClientRect())), top: document.elementFromPoint(380, 30)?.outerHTML.slice(0, 200)})).catch(() => '')); } }
@@ -1775,6 +1777,52 @@ await step('34. 패스: 시간 단추 맨 왼쪽(폰은 두 줄 높이로 10분 
     tn = `오늘 공부 ${t1.view === 'card' ? '다음 문항으로' : '끝 화면'}, 되돌리기`;
   }
   return `${q1.no}: 폰 두 줄 높이 ${a.p[3] - a.p[1]}px·700px 한 줄, 패스 → 맨 뒤·기록 그대로·되돌리기, 끝 화면 '${e1[0]}', 푼 뒤 표시 없음 / 앞 물음 ${mo.join(',')} / 골라 보기 ${nP}문항 / ${tn}`;
+});
+
+await step('35. 형광펜: 정답 뒤 켜고 톡 = 낱말, 옆으로 문지르기 = 구간, 다시 톡 = 지우기, 위아래는 화면 넘기기, 체크·셈 그대로, 다시 풀어도 그 자리, 다른 기기에도, 빈칸 문항엔 없음(2027-01-02)', async () => {
+  await pA.setViewport({width: 412, height: 900});
+  const q = take(q => /^(논술형|단답형)$/.test(q.qtype) && q.kind !== '공통' && q.subs.length === 1 && (q.subs[0].answer || []).length >= 4 && q.subs[0].answer[0].t.length > 30 && q.subs[0].answer[1].t.length > 10 && /^[가-힣]{2,} [가-힣]{2,} /.test(q.subs[0].answer[0].t));
+  const A = q.subs[0].answer, t0 = A[0].t, w0 = t0.split(' ')[0], k0 = t0.slice(0, 40);
+  await open(pA, q.key); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
+  await tap(pA, '.ans [data-act=hlPick]'); await pA.waitForSelector('.ans.hon .it.hm .hx');
+  assert(await J(pA, () => !document.querySelector('.ans button.it')), '켜면 체크 단추 없음');
+  await pA.evaluate(() => document.querySelector('.ans').scrollIntoView({block: 'start'})); await sleep(150);
+  // i째 글자 가운데의 화면 자리
+  const at = (id, i) => J(pA, (id, i) => { const w = document.createTreeWalker(document.querySelector(`.it.hm[data-id="${id}"] .hx`), NodeFilter.SHOW_TEXT); let n, o = i; while ((n = w.nextNode()) && o >= n.length) o -= n.length; const r = document.createRange(); r.setStart(n, o); r.setEnd(n, o + 1); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }, id, i);
+  const marks = id => J(pA, id => [...document.querySelectorAll(`.ans .it[data-id="${id}"] mark.hp`)].map(e => e.textContent), id);
+  const saved = () => J(pA, k => window.__jd.st.notes[k]?.hl || {}, q.key);
+  // 손가락 톡 = 낱말
+  await pA.touchscreen.tap(...await at('0-a-0', 1)); await sleep(150);
+  const m1 = await marks('0-a-0'); assert(m1.length === 1 && w0.startsWith(m1[0]) && m1[0].length > 1, '톡 ' + JSON.stringify([m1, w0]));
+  // 손가락으로 옆으로 문지르기(둘째 항목 앞 여섯 글자)
+  const t1 = A[1].t, p = await at('0-a-1', 0), r = await at('0-a-1', 5);
+  await pA.touchscreen.touchStart(...p); for (let i = 1; i <= 6; i++) await pA.touchscreen.touchMove(p[0] + (r[0] - p[0]) * i / 6, p[1]);
+  const live = await J(pA, () => CSS.highlights.has('hlnow')); await pA.touchscreen.touchEnd(); await sleep(150);
+  const m2 = await marks('0-a-1'); assert(live && m2.length === 1 && m2[0] === t1.slice(0, 6).trim(), '문지르기 ' + JSON.stringify([live, m2, t1.slice(0, 6)]));
+  // 마우스로 낱말 하나 더, 그다음 다시 눌러 지우기
+  const i2 = t0.indexOf(' ') + 1; await pA.mouse.click(...await at('0-a-0', i2)); await sleep(150);
+  const m3 = await marks('0-a-0'); assert(m3.length === 2, '둘째 낱말 ' + JSON.stringify(m3));
+  await pA.screenshot({path: OUT + '/e35-on-412.png'});
+  await pA.mouse.click(...await at('0-a-0', i2)); await sleep(150);
+  assert((await marks('0-a-0')).length === 1, '다시 누르면 지움');
+  // 위아래로 밀면 칠하지 않고 화면이 넘어감
+  const y0 = await J(pA, () => scrollY), v = await at('0-a-2', 2), to = y0 > 150 ? 120 : -120;
+  await pA.touchscreen.touchStart(...v); for (let i = 1; i <= 10; i++) { await pA.touchscreen.touchMove(v[0], v[1] + to * i / 10); await sleep(16); }
+  await pA.touchscreen.touchEnd(); await sleep(300);
+  const dy = await J(pA, () => scrollY) - y0; assert(Math.abs(dy) > 40 && !(await marks('0-a-2')).length, '화면 넘기기 ' + dy);
+  const s1 = await saved(); assert(Object.keys(s1).length === 2 && s1[k0].length === 1, '저장 ' + JSON.stringify(s1));
+  const cnt = await J(pA, () => document.getElementById('cnt').textContent); assert(cnt.includes('기억함 0/'), '셈 ' + cnt);
+  await tap(pA, '.ans [data-act=hlDone]');
+  await tap(pA, '#bar [data-act=retry]'); assert(await J(pA, () => !document.querySelector('mark.hp')), '정답 전엔 안 보임');
+  await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it mark.hp');
+  const fin = await J(pA, () => [...document.querySelectorAll('.ans button.it mark.hp')].map(e => e.textContent)); assert(fin.length === 2 && fin[0] === m1[0] && fin[1] === m2[0], '다시 ' + JSON.stringify(fin));
+  await pA.evaluate(() => document.querySelector('.ans').scrollIntoView({block: 'start'})); await pA.screenshot({path: OUT + '/e35-off-412.png'});
+  await waitFor(pA, () => window.__jd.store.pending() === 0);
+  await waitFor(pB, k => Object.keys(window.__jd.st.notes[k]?.hl || {}).length === 2, q.key);
+  const qb = take(q => q.qtype === '단답형(빈칸)'); await open(pA, qb.key); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans [data-act=skipPick]');
+  assert(await J(pA, () => !document.querySelector('[data-act=hlPick]')), '빈칸 문항엔 없음');
+  await pA.setViewport({width: 412, height: 900});
+  return `${q.no}: 톡 "${m1[0]}", 문지르기 "${m2[0]}", 넘기기 ${dy}px`;
 });
 
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });

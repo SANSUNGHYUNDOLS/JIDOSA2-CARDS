@@ -177,6 +177,11 @@ details.grp>summary{cursor:pointer;font-size:.875rem;font-weight:700;color:var(-
 .it.pk{cursor:pointer;border-style:dashed;border-color:var(--com)}.it.pk.sk{opacity:.7}
 .it.pk.sk .ck{background:var(--mute);border-color:var(--mute);border-style:solid}
 .it.pk.sk .ck::after{content:"";width:10px;height:2.5px;border-radius:2px;background:var(--bg)}
+/* 형광펜(2027-01-02): 칠한 자리는 진한 노란색(내 키워드는 연한 노랑 그대로), 켜 둔 동안 글 고르기 대신 칠하기, 위아래로는 화면 넘기기 */
+mark.hp{background:var(--hl);color:#1a1a1a;padding:0;box-shadow:none;border-radius:2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+::highlight(hlnow){background-color:var(--hl);color:#1a1a1a}
+.it.hm{cursor:text;border-style:dashed;border-color:var(--hl);touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.hm .hx{line-height:1.8}
 .tap .lnk{font-size:.8125rem;min-height:36px;padding:0 4px}
 .tap.skp{color:var(--ink);background:var(--panel);border-radius:10px;padding:4px 4px 4px 10px}
 .bl.sk{background:transparent;border-bottom:2px dashed var(--mute);color:var(--mute);font-weight:600}.bl.sk.open{background:var(--panel)}

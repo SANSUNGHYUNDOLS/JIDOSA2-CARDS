@@ -168,6 +168,65 @@ export function skipLetters(q, skip) {
   for (const a of q.subs?.[0]?.answer || []) { const m = /^([ㄱ-ㅎ])\s*:/.exec(a.t); if (m && skip[imKey(a)]) out.add(m[1]); }
   return out;
 }
+/* ---------- 형광펜(사용자 2027-01-02 13:26 KST 질문 → 계획 → 13:29 '진행해') ----------
+   단답형·논술형 정답 항목에서 외울 말을 골라 진한 노란색으로. note.hl = {항목 열쇠(imKey): [{t: 문구, n: 그 글에서 몇째로 나온 것(0부터)}]}.
+   자리 대신 문구로 적어 두어 띄어쓰기나 앞뒤 글이 바뀌어도 다시 찾는다. 못 찾은 문구(공통 항목의 다른 형 글 등)는 안 보일 뿐 지우지 않는다.
+   셈·놓친 항목·AI 채점·힌트에는 쓰지 않는다. */
+export const hlOf = n => (n && n.hl && typeof n.hl === 'object' && !Array.isArray(n.hl)) ? n.hl : null;
+/** 글 t에서 문구 ph가 나오는 자리 [s, e) 목록(띄어쓰기 무시, 겹치는 자리도 셈). */
+function hlFinds(t, ph) {
+  const out = [];
+  if (!String(ph ?? '').replace(/\s+/g, '')) return out;
+  const re = ubRe(ph);
+  let m;
+  while ((m = re.exec(t))) { out.push([m.index, m.index + m[0].length]); re.lastIndex = m.index + 1; }
+  return out;
+}
+/** 글 t에서 칠할 자리 [{i: list 번호, s, e}](앞에서부터). 적어 둔 몇째 자리가 없으면 다른 자리, 이미 칠한 곳과 겹치면 다음 자리. */
+export function hlPlace(t, list) {
+  const P = [];
+  (Array.isArray(list) ? list : []).forEach((h, i) => {
+    const f = hlFinds(t, h?.t), c = f[h?.n] ? [f[h.n], ...f] : f, r = c.find(([s, e]) => !P.some(p => s < p.e && p.s < e));
+    if (r) P.push({i, s: r[0], e: r[1]});
+  });
+  return P.sort((a, b) => a.s - b.s);
+}
+/** 글 t의 [s, e)를 칠한 새 목록. 이미 칠한 곳과 겹치면 하나로 잇는다. 빈칸뿐이면 null. */
+export function hlAdd(t, list, s, e) {
+  const hit = hlPlace(t, list).filter(p => s < p.e && p.s < e);
+  for (const p of hit) { s = Math.min(s, p.s); e = Math.max(e, p.e); }
+  while (s < e && /\s/.test(t[s])) s++;
+  while (e > s && /\s/.test(t[e - 1])) e--;
+  if (s >= e) return null;
+  const drop = new Set(hit.map(p => p.i)), ph = t.slice(s, e);
+  return [...(list || []).filter((_, i) => !drop.has(i)), {t: ph, n: Math.max(0, hlFinds(t, ph).findIndex(f => f[0] === s))}];
+}
+/** 글 t의 i째 글자가 든 낱말 [s, e). 띄어쓰기·가운뎃점·괄호·쉼표에서 끊고, 숫자 사이의 , / : ~ 는 잇는다. 낱말이 없으면 null. */
+export function hlWord(t, i) {
+  const cut = k => /[\s·ㆍ‧∙、()[\]{}「」『』“”‘’"';?!…]/.test(t[k]) || (/[,/:~]/.test(t[k]) && !(/\d/.test(t[k - 1] || '') && /\d/.test(t[k + 1] || '')));
+  if (!(i >= 0 && i < t.length)) return null;
+  if (cut(i)) { if (i > 0 && !cut(i - 1)) i--; else if (i + 1 < t.length && !cut(i + 1)) i++; else return null; }
+  let s = i, e = i + 1;
+  while (s > 0 && !cut(s - 1)) s--;
+  while (e < t.length && !cut(e)) e++;
+  while (e - 1 > s && t[e - 1] === '.') e--;
+  return [s, e];
+}
+/** 새 문항 파일: 열쇠(글 앞 40자)가 없어진 칠을, 새로 생긴 항목 가운데 그 문구가 가장 많이 든 항목으로 옮긴다. 바뀐 것이 없으면 null. */
+function hlMove(hl, oq, nq) {
+  if (!hl) return null;
+  const items = q => (q.subs || []).flatMap(s => ANS_F.flatMap(f => (s?.[f] || []).map(a => a.t))), ot = new Set(items(oq).map(t => t.slice(0, 40)));
+  const nt = items(nq), nk = new Set(nt.map(t => t.slice(0, 40))), cand = nt.filter(t => !ot.has(t.slice(0, 40)));
+  const out = Object.assign({}, hl);
+  let ch = false;
+  for (const k of Object.keys(hl)) {
+    if (nk.has(k) || !ot.has(k)) continue;
+    let best = null, bn = 0;
+    for (const t of cand) { const c = hlPlace(t, hl[k]).length; if (c > bn && !out[t.slice(0, 40)]) { best = t; bn = c; } }
+    if (best) { out[best.slice(0, 40)] = hl[k]; delete out[k]; ch = true; }
+  }
+  return ch ? out : null;
+}
 /* ---------- 체크(선택) ---------- */
 export const hitsOf = (checks, m) => m.rel.filter(it => checks[it.id]).length;
 /**
@@ -554,8 +613,8 @@ export function spaceMigrate(oqs, nqs, recs, notes) {
       const miss = rekey(r.miss, km), mv = sp && r.fp === ofp;
       if (miss || mv) R.push([nq.key, Object.assign({}, r, miss ? {miss} : {}, mv ? {fp: nfp} : {}, {at: (r.at || 0) + 1})]);
     }
-    const n = notes?.[nq.key], items = rekey(n?.items, km), skip = rekey(skipOf(n), km);
-    if (items || skip) N.push([nq.key, Object.assign({}, n, items ? {items} : {}, skip ? {skip} : {}, {at: (n.at || 0) + 1})]);
+    const n = notes?.[nq.key], items = rekey(n?.items, km), skip = rekey(skipOf(n), km), hl = hlMove(hlOf(n), oq, nq);
+    if (items || skip || hl) N.push([nq.key, Object.assign({}, n, items ? {items} : {}, skip ? {skip} : {}, hl ? {hl} : {}, {at: (n.at || 0) + 1})]);
   }
   return {recs: R, notes: N, spaced};
 }

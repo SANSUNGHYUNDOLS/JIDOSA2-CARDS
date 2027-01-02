@@ -742,3 +742,32 @@ test('패스(2026-12-29): 기록은 그대로, 오늘은 남은 복습·새 문�
   const q3 = [{key: 'x', order: 1}, {key: 'y', order: 2}, {key: 'z', order: 3}];
   assert.deepEqual(C.roundLeft(q3, {x: {pass: 1}}, 1).map(q => q.key), ['y', 'z', 'x']);
 });
+
+test('형광펜(2027-01-02): 낱말·구간 칠하기, 겹치면 잇기, 문구로 다시 찾기, 셈·힌트는 그대로, 새 문항 파일에서 이어짐', () => {
+  const t = '높이 1.5미터 이상(假設設備)의 작업·작업발판을, 10,000분의 1 작업.';
+  const w = s => { const i = t.indexOf(s), r = C.hlWord(t, i); return r && t.slice(...r); };
+  assert.equal(w('.5미'), '1.5미터'); assert.equal(w('設設'), '假設設備'); assert.equal(w('000분'), '10,000분의');
+  assert.equal(t.slice(...C.hlWord(t, t.indexOf('·'))), '작업'); assert.equal(t.slice(...C.hlWord(t, t.length - 1)), '작업'); assert.equal(C.hlWord(t, -1), null);
+  // 둘째 '작업'(작업발판 안)만 칠하면 그 자리만
+  const s2 = t.indexOf('작업발판'), L1 = C.hlAdd(t, [], s2, s2 + 2);
+  assert.deepEqual(L1, [{t: '작업', n: 1}]); assert.deepEqual(C.hlPlace(t, L1), [{i: 0, s: s2, e: s2 + 2}]);
+  // 겹치면 하나로, 앞뒤 빈칸은 뺌, 빈칸뿐이면 null, 떨어진 것은 따로
+  const L2 = C.hlAdd(t, L1, s2 + 1, s2 + 4); assert.deepEqual(L2, [{t: '작업발판', n: 0}]);
+  const L3 = C.hlAdd(t, L2, 2, 8); assert.equal(L3.length, 2); assert.equal(L3[1].t, '1.5미터'); assert.equal(C.hlAdd(t, [], 2, 3), null);
+  // 띄어쓰기가 바뀌어도 찾고, 없어진 문구만 안 보임
+  assert.deepEqual(C.hlPlace('높이 1.5 미터 이상의 발판', L3).map(p => p.i), [1]);
+  assert.equal(C.hlPlace(t, null).length, 0); assert.equal(C.hlOf({hl: ['x']}), null); assert.equal(C.hlOf(null), null);
+  // 실제 정답 글 전부: 아무 데나 칠한 자리가 그대로 돌아옴
+  for (const q of QS) for (const s of q.subs) for (const a of [...(s.answer || []), ...(s.common || []), ...(s.extra || [])]) {
+    const i = Math.floor(a.t.length / 2), r = C.hlWord(a.t, i);
+    if (r) { const p = C.hlPlace(a.t, C.hlAdd(a.t, [], ...r)); assert.deepEqual([p[0].s, p[0].e], r, a.t); }
+  }
+  // 새 문항 파일: 앞 글자가 바뀌고 항목이 끼어들어도 문구가 든 새 항목으로, 바뀐 것이 없으면 메모를 안 건드림
+  const cp = o => JSON.parse(JSON.stringify(o)), qm = QS.find(q => !C.isCommon(q) && !C.isBlank(q) && q.subs[0].answer?.length >= 3 && q.subs[0].answer[1].t.length > 15);
+  const N = C.flatten(cp(bank)), nq = N.find(q => q.no === qm.no), a1 = qm.subs[0].answer[1].t, ph = a1.slice(8, 13).trim(), notes = {[qm.key]: {key: qm.key, hl: {[a1.slice(0, 40)]: [{t: ph, n: 0}]}, at: 5}};
+  assert.equal(C.spaceMigrate(QS, N, {}, notes).notes.length, 0);
+  nq.subs[0].answer[1].t = '고친 글: ' + a1; nq.subs[0].answer.unshift({t: '새로 끼어든 항목'});
+  const nn = Object.fromEntries(C.spaceMigrate(QS, N, {}, notes).notes)[qm.key];
+  assert.deepEqual(Object.keys(nn.hl), [('고친 글: ' + a1).slice(0, 40)]); assert.equal(nn.at, 6);
+  assert.equal(C.hlPlace(nq.subs[0].answer[2].t, nn.hl[('고친 글: ' + a1).slice(0, 40)]).length, 1);
+});

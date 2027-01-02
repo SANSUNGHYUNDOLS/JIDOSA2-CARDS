@@ -7,7 +7,7 @@ import {S, ACT, $, toast} from './ui.js';
 
 const MOVE = 10, HOLD = 500, WIDE = 36, PEN_GAP = 1000;
 /** 누르면 안 바뀌는 것(단추·입력·고르는 줄). */
-const KEEP = '.wpad, .ink, .write, .solve, .seg, button, a, input, textarea, select, label, summary, [data-act], [data-chg], [contenteditable], [role=button], [tabindex]';
+const KEEP = '.ans.hon, .wpad, .ink, .write, .solve, .seg, button, a, input, textarea, select, label, summary, [data-act], [data-chg], [contenteditable], [role=button], [tabindex]';
 let g = null, tap = null, lastPen = -1e9;
 const downs = new Set(); // 지금 닿아 있는 손가락
 const now = () => performance.now();

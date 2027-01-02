@@ -78,7 +78,11 @@ function watch() {
       for (const ch of snap.docChanges()) {
         const o = ch.doc.data(), k = o?.key;
         if (!k) continue;
-        if (ch.type === 'removed') delete m[k]; else m[k] = toLocal(col, o);
+        if (ch.type === 'removed') { delete m[k]; continue; }
+        const n = toLocal(col, o);
+        // 잇달아 저장할 때 앞 저장의 늦은 알림이 방금 저장한 것을 덮지 않게(2027-01-02). 올리는 중인 것만: 뒤 저장의 알림이 곧 옴. 거절되면 서버 것이 그대로 들어옴.
+        if (ch.doc.metadata.hasPendingWrites && (m[k]?.at || 0) > (n.at || 0)) continue;
+        m[k] = n;
       }
       countPend(col, snap);
       const first = !st.ready[col];
