@@ -403,6 +403,12 @@ function markDay(r, rec0, today, p) {
 }
 /** 지금 보는 문항이 몇 회독째인지: 오늘 이미 공부했으면 공부한 날 수, 아니면 하나 더(새 문항은 1). */
 export function roundNow(rec, today) { const D = daysOf(rec); return D.ld === today ? D.nd : D.nd + 1; }
+/** 'N가지만 쓰면 되는' 물음을 제미나이에게 물을 때 붙이는 글(사용자 2027-01-02 15:45 KST 'N가지만 쓰면 돼'라고만 하니 아무거나 N개만 설명함 → 계획 → 15:59 '좋아 진행해').
+ *  시험에서 쓸 개수와 공부할 개수(전부)를 나눠 적는다. m은 subModel 결과. 다 써야 하는 물음이면 ''. AI 채점 글(buildPrompt)에는 쓰지 않는다. */
+export const askAllText = m => m.n ? `\n시험에서는 모범답안 ${m.rel.length}개 항목 중 ${m.req}가지만 쓰면 돼. 하지만 지금은 공부용이니 ${m.req}가지만 고르지 말고 ${m.rel.length}개 항목을 하나도 빠뜨리지 말고 모두 설명해 줘.`
+  + ` 비슷한 항목끼리 묶어 주고, 마지막에 외우기 쉬운 ${m.req}가지를 골라 이유와 함께 추천해 줘.` : '';
+/** 같은 물음의 그림 규칙 한 줄. */
+export const drawAllText = m => m.n ? `\n- 모범답안 ${m.rel.length}개 항목을 묶음별로 나눠 빠짐없이 모두 넣어 줘.` : '';
 /** 빈칸 지문을 정답으로 채운 줄(제미나이에게 보낼 글). 빈칸 문항이 아니면 []. */
 /** 빈칸 정답 {ㄱ: '답', …}(정답 항목 'ㄱ: 답'에서). */
 export function blankAns(q) {

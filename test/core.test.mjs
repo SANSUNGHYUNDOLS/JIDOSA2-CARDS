@@ -284,6 +284,19 @@ test('빈칸 지문 채우기(제미나이에게 보낼 글): 모든 빈칸이 �
   assert.deepEqual(C.fillPassage(QS.find(q => !q.passage)), []);
 });
 
+test('제미나이에게 묻기(2027-01-02): N가지만 쓰면 되는 물음도 모범답안 전체를 설명해 달라고 함', async () => {
+  let some = 0, every = 0;
+  for (const q of QS) for (let si = 0; si < q.subs.length; si++) for (const md of C.isCommon(q) ? ['규칙형', '지침형'] : [null]) {
+    const m = C.subModel(q, si, md), a = C.askAllText(m), d = C.drawAllText(m), R = m.rel.length;
+    if (!m.n) { every++; assert.equal(a + d, '', q.no); continue; }
+    some++;
+    assert.ok(R > m.req, q.no);
+    assert.ok(a.startsWith(`\n시험에서는 모범답안 ${R}개 항목 중 ${m.req}가지만 쓰면 돼. `) && a.includes(`${R}개 항목을 하나도 빠뜨리지 말고 모두 설명해 줘.`) && a.endsWith(`외우기 쉬운 ${m.req}가지를 골라 이유와 함께 추천해 줘.`), q.no + a);
+    assert.equal(d, `\n- 모범답안 ${R}개 항목을 묶음별로 나눠 빠짐없이 모두 넣어 줘.`);
+  }
+  assert.ok(some >= 10 && every > some, some + '/' + every);
+});
+
 test('골라 보기 N회독 남은 문항: 자동 회독 = 가장 적은 회독 + 1, 회독 적은 것 → 오래 안 본 것 → 회독 순서', () => {
   const qs = [{key: 'a', order: 3}, {key: 'b', order: 1}, {key: 'c', order: 2}, {key: 'd', order: 5}, {key: 'e', order: 4}];
   const day = (...ds) => ({rd: ds.map(d => ({d, p: 1440})), nd: ds.length, ld: ds.at(-1)});
