@@ -1781,7 +1781,8 @@ await step('34. 패스: 시간 단추 맨 왼쪽(폰은 두 줄 높이로 10분 
 
 await step('35. 형광펜: 정답 뒤 켜고 톡 = 낱말, 옆으로 문지르기 = 구간, 다시 톡 = 지우기, 위아래는 화면 넘기기, 체크·셈 그대로, 다시 풀어도 그 자리, 다른 기기에도, 빈칸 문항엔 없음(2027-01-02)', async () => {
   await pA.setViewport({width: 412, height: 900});
-  const q = take(q => /^(논술형|단답형)$/.test(q.qtype) && q.kind !== '공통' && q.subs.length === 1 && (q.subs[0].answer || []).length >= 4 && q.subs[0].answer[0].t.length > 30 && q.subs[0].answer[1].t.length > 10 && /^[가-힣]{2,} [가-힣]{2,} /.test(q.subs[0].answer[0].t));
+  const fq = q => /^(논술형|단답형)$/.test(q.qtype) && q.kind !== '공통' && q.subs.length === 1 && (q.subs[0].answer || []).length >= 4 && q.subs[0].answer[0].t.length > 30 && q.subs[0].answer[1].t.length > 10 && /^[가-힣 ]{7}/.test(q.subs[0].answer[1].t) && /^[가-힣]{2,} [가-힣]{2,} /.test(q.subs[0].answer[0].t), q = pickQ(fq, used) || pickQ(fq); // 다른 시험이 다 썼으면 쓴 것이라도
+  used.push(q.key);
   const A = q.subs[0].answer, t0 = A[0].t, w0 = t0.split(' ')[0], k0 = t0.slice(0, 40);
   await open(pA, q.key); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans button.it');
   await tap(pA, '.ans [data-act=hlPick]'); await pA.waitForSelector('.ans.hon .it.hm .hx');
@@ -1798,7 +1799,14 @@ await step('35. 형광펜: 정답 뒤 켜고 톡 = 낱말, 옆으로 문지르�
   const t1 = A[1].t, p = await at('0-a-1', 0), r = await at('0-a-1', 5);
   await pA.touchscreen.touchStart(...p); for (let i = 1; i <= 6; i++) await pA.touchscreen.touchMove(p[0] + (r[0] - p[0]) * i / 6, p[1]);
   const live = await J(pA, () => CSS.highlights.has('hlnow')); await pA.touchscreen.touchEnd(); await sleep(150);
-  const m2 = await marks('0-a-1'); assert(live && m2.length === 1 && m2[0] === t1.slice(0, 6).trim(), '문지르기 ' + JSON.stringify([live, m2, t1.slice(0, 6)]));
+  let m2 = await marks('0-a-1'); assert(live && m2.length === 1 && m2[0] === t1.slice(0, 6).trim(), '문지르기 ' + JSON.stringify([live, m2, t1.slice(0, 6)]));
+  // 줄이기: 칠한 끝 글자를 손가락으로 문지르면 그만큼, 마우스로 앞부분만 문지르면 거기만 남음. 문지르는 동안 지워질 곳이 미리 보임
+  const e1 = t1.slice(0, 6).trim().length - 1, x1 = await at('0-a-1', e1);
+  await pA.touchscreen.touchStart(x1[0] - 5, x1[1]); for (let i = 1; i <= 5; i++) await pA.touchscreen.touchMove(x1[0] - 5 + i * 2, x1[1]);
+  const off = await J(pA, () => CSS.highlights.has('hloff')); await pA.screenshot({path: OUT + '/e35-shrink-412.png'}); await pA.touchscreen.touchEnd(); await sleep(150);
+  const m2b = await marks('0-a-1'); assert(off && m2b.length === 1 && m2b[0] === t1.slice(0, e1).trim(), '끝 줄이기 ' + JSON.stringify([off, m2b]));
+  const h0 = await at('0-a-1', 0), h1 = await at('0-a-1', 1); await pA.mouse.move(...h0); await pA.mouse.down(); await pA.mouse.move(h0[0] + 8, h0[1]); await pA.mouse.move(...h1); await pA.mouse.up(); await sleep(150);
+  m2 = await marks('0-a-1'); assert(m2.length === 1 && m2[0] === t1.slice(0, 2), '앞만 남기기 ' + JSON.stringify(m2));
   // 마우스로 낱말 하나 더, 그다음 다시 눌러 지우기
   const i2 = t0.indexOf(' ') + 1; await pA.mouse.click(...await at('0-a-0', i2)); await sleep(150);
   const m3 = await marks('0-a-0'); assert(m3.length === 2, '둘째 낱말 ' + JSON.stringify(m3));
@@ -1822,7 +1830,7 @@ await step('35. 형광펜: 정답 뒤 켜고 톡 = 낱말, 옆으로 문지르�
   const qb = take(q => q.qtype === '단답형(빈칸)'); await open(pA, qb.key); await tap(pA, '#bar [data-act=rev]'); await pA.waitForSelector('.ans [data-act=skipPick]');
   assert(await J(pA, () => !document.querySelector('[data-act=hlPick]')), '빈칸 문항엔 없음');
   await pA.setViewport({width: 412, height: 900});
-  return `${q.no}: 톡 "${m1[0]}", 문지르기 "${m2[0]}", 넘기기 ${dy}px`;
+  return `${q.no}: 톡 "${m1[0]}", 문질러 줄이기 "${m2b[0]}" → "${m2[0]}", 넘기기 ${dy}px`;
 });
 
 await step('콘솔 오류 없음', async () => { assert(!errs.length, errs.slice(0, 8).join(' | ')); return '오류 0'; });

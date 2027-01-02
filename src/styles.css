@@ -180,6 +180,7 @@ details.grp>summary{cursor:pointer;font-size:.875rem;font-weight:700;color:var(-
 /* 형광펜(2027-01-02): 칠한 자리는 진한 노란색(내 키워드는 연한 노랑 그대로), 켜 둔 동안 글 고르기 대신 칠하기, 위아래로는 화면 넘기기 */
 mark.hp{background:var(--hl);color:#1a1a1a;padding:0;box-shadow:none;border-radius:2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 ::highlight(hlnow){background-color:var(--hl);color:#1a1a1a}
+::highlight(hloff){background-color:var(--bg);color:var(--ink)}
 .it.hm{cursor:text;border-style:dashed;border-color:var(--hl);touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
 .hm .hx{line-height:1.8}
 .tap .lnk{font-size:.8125rem;min-height:36px;padding:0 4px}

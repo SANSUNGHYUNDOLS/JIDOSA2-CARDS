@@ -771,3 +771,27 @@ test('형광펜(2027-01-02): 낱말·구간 칠하기, 겹치면 잇기, 문구�
   assert.deepEqual(Object.keys(nn.hl), [('고친 글: ' + a1).slice(0, 40)]); assert.equal(nn.at, 6);
   assert.equal(C.hlPlace(nq.subs[0].answer[2].t, nn.hl[('고친 글: ' + a1).slice(0, 40)]).length, 1);
 });
+
+test('형광펜 줄이기·조사 빼기(2027-01-02): 칠한 곳 안을 문지르면 줄고, 새 글자까지 문지르면 늘고, 톡은 끝 조사를 뺌', () => {
+  const t = '콘크리트 양생작업을 하는 장소', on = (s, e) => C.hlAdd(t, [], s, e), txt = L => L && C.hlPlace(t, L).map(p => t.slice(p.s, p.e));
+  const p = t.indexOf('양생'), L = on(p, p + 5); // '양생작업을'
+  for (const touch of [false, true]) {
+    assert.deepEqual(txt(C.hlDrag(t, L, p, p + 4, touch)), ['양생작업'], '앞을 문지르면 거기만');
+    assert.deepEqual(txt(C.hlDrag(t, L, p + 4, p + 5, touch)), ['양생작업'], '끝 글자를 문지르면 지움');
+    assert.deepEqual(txt(C.hlDrag(t, L, p + 4, p + 6, touch)), ['양생작업'], '띄어쓰기까지 넘쳐도');
+    assert.equal(C.hlDrag(t, L, p, p + 5, touch), null, '모두 문지르면 그대로');
+    assert.deepEqual(txt(C.hlDrag(t, L, p, t.length, touch)), ['양생작업을 하는 장소'], '새 글자까지면 늘림');
+    assert.deepEqual(txt(C.hlDrag(t, L, 0, p + 2, touch)), ['콘크리트 양생작업을']);
+    assert.deepEqual(txt(C.hlDrag(t, [], p, p + 4, touch)), ['양생작업']);
+  }
+  assert.deepEqual(txt(C.hlDrag(t, L, p + 4, p + 7, true)), ['양생작업'], '손가락은 다음 말 한 글자 넘침까지 봐줌');
+  assert.deepEqual(txt(C.hlDrag(t, L, p + 4, p + 7, false)), ['양생작업을 하']);
+  assert.deepEqual(txt(C.hlDrag(t, L, p + 1, p + 4, true)), ['양생작업'], '손가락은 첫 글자를 놓쳐도');
+  assert.deepEqual(txt(C.hlDrag(t, on(0, p + 5), p, p + 4, false)), ['양생작업'], '가운데를 문지르면 거기만');
+  const t2 = '위험한 것을 본다', L2 = C.hlAdd(t2, [], 4, 6); assert.deepEqual(C.hlPlace(t2, C.hlDrag(t2, L2, 5, 6, true)).map(q => t2.slice(q.s, q.e)), ['것']);
+  const two = C.hlDrag(t, C.hlAdd(t, L, 0, 4), p + 4, p + 5, true); assert.deepEqual(txt(two), ['콘크리트', '양생작업'], '다른 칠은 그대로');
+  // 톡: 조사는 빼고, 조사처럼 끝나는 낱말은 그대로
+  const W = C.wordSet(QS), st = w => w.slice(...C.hlStem(w, [0, w.length], W));
+  for (const [a, b] of [['작업을', '작업'], ['건설기계를', '건설기계'], ['근로자에게는', '근로자'], ['장소에서', '장소'], ['구조물의', '구조물'], ['기울기가', '기울기'], ['간격은', '간격']]) assert.equal(st(a), b);
+  for (const w of ['높이', '흙막이', '전문가', '위험성평가', '경사로', '통로', '결과', '정도', '받을', '있는', '또는', '안전점검회의', '가을', '1.5미터', 'kN']) assert.equal(st(w), w);
+});

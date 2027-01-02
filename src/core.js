@@ -212,6 +212,44 @@ export function hlWord(t, i) {
   while (e - 1 > s && t[e - 1] === '.') e--;
   return [s, e];
 }
+/**
+ * 글 t의 [s, e)를 문지른 뒤의 목록(사용자 2027-01-02 13:45 KST '줄이려고 문지르면 안줄어들어'). 바뀔 것이 없으면 null.
+ * 새로 칠할 글자가 있으면 hlAdd. 칠한 한 곳 안만 문지르면 줄이기: 끝까지 문지르면 그만큼 지우고(작업[을] → 작업), 아니면 문지른 데만 남긴다([작업]을 → 작업).
+ * touch: 손가락은 첫 글자를 놓치기 쉬워 낱말 머리에 맞추고, 끝을 지우다 띄어쓰기 너머 한 글자까지 넘친 것은 안 센다.
+ */
+export function hlDrag(t, list, s, e, touch) {
+  const P = hlPlace(t, list), hit = P.filter(p => s < p.e && p.s < e), p = hit[0];
+  const snap = x => { const w = touch ? hlWord(t, x) : null; return w && x - w[0] === 1 ? w[0] : x; };
+  if (hit.length !== 1 || t.slice(s, p.s).trim()) return hlAdd(t, list, snap(s), e);
+  const over = t.slice(p.e, e);
+  if (over.trim() && !(touch && s > p.s && /^\s/.test(over) && over.trim().length < 2)) return hlAdd(t, list, snap(s), e);
+  const tail = e >= p.e;
+  let a = tail ? p.s : Math.max(p.s, snap(s)), b = tail ? s : e;
+  while (a < b && /\s/.test(t[a])) a++;
+  while (b > a && /\s/.test(t[b - 1])) b--;
+  if (b <= a || (a === p.s && b === p.e)) return null;
+  const ph = t.slice(a, b), h = {t: ph, n: Math.max(0, hlFinds(t, ph).findIndex(f => f[0] === a))};
+  return list.map((x, i) => i === p.i ? h : x);
+}
+/* 톡 눌러 칠할 때 낱말 끝 조사 빼기. 늘 조사인 것은 바로, 낱말 끝일 수도 있는 것(높이·전문가·경사로)은 뺀 말이 문항 글에 따로 나올 때만. */
+const JOSA = /(?:으로부터|로부터|으로써|으로서|에서는|에서의|에서도|에게는|에는|에서|에게|으로|까지|부터|에)$/, JOSA1 = /[은는이가의과와]$/;
+const NOJOSA = new Set(['마을', '가을', '전문가']), VERB = /[있없않받같맞높낮넓좁깊했였았었겠졌됐갔왔놓넣얻읽찾잃닫막묶끊남넘]$/;
+/** 문항 글에 따로 떨어져 나오거나 '를'이 붙어 나온 말 모음(조사를 떼도 되는지 볼 때). */
+export function wordSet(qs) {
+  const W = new Set(), add = t => { for (const w of String(t || '').split(/[^가-힣A-Za-z0-9]+/)) if (w.length > 1) { W.add(w); if (w.length > 2 && w.endsWith('를')) W.add(w.slice(0, -1)); } };
+  for (const q of qs || []) { add(q.stem); (q.passage || []).forEach(add); for (const s of q.subs || []) { add(s.q); for (const f of ANS_F) for (const a of s[f] || []) add(a.t); } }
+  return W;
+}
+/** 낱말 [s, e)에서 끝 조사를 뺀 [s, e). words: wordSet 결과. */
+export function hlStem(t, [s, e], words) {
+  const w = t.slice(s, e), cut = n => [s, e - n], m = JOSA.exec(w);
+  if (NOJOSA.has(w) || !/[가-힣]$/.test(w)) return [s, e];
+  if (w.length > 1 && w.endsWith('를')) return cut(1);
+  if (w.length > 1 && w.endsWith('을') && !VERB.test(w.slice(0, -1))) return cut(1);
+  if (m && w.length - m[0].length > 1) return cut(m[0].length);
+  if (JOSA1.test(w) && w.length > 2 && words?.has(w.slice(0, -1))) return cut(1);
+  return [s, e];
+}
 /** 새 문항 파일: 열쇠(글 앞 40자)가 없어진 칠을, 새로 생긴 항목 가운데 그 문구가 가장 많이 든 항목으로 옮긴다. 바뀐 것이 없으면 null. */
 function hlMove(hl, oq, nq) {
   if (!hl) return null;
